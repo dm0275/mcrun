@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 )
 
 // ServerImage is the approved repository for Minecraft server containers.
@@ -19,6 +20,27 @@ var (
 	worldNamePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	imageTagPattern   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 )
+
+// LockProvisioning serializes changes to world configuration and port assignments
+// for the API and CLI processes using the same data directory.
+func LockProvisioning() (func(), error) {
+	home, err := McRunHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(home, ".provision.lock"), os.O_CREATE|os.O_RDONLY|syscall.O_NOFOLLOW, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return func() { lock.Close() }, nil
+}
 
 func ValidateWorldName(name string) error {
 	if !worldNamePattern.MatchString(name) || strings.EqualFold(name, "cache") {

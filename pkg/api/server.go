@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dm0275/mcrun/pkg/minecraft"
@@ -20,12 +19,11 @@ import (
 
 // Server exposes an HTTP API for provisioning Minecraft servers via mcrun.
 type Server struct {
-	addr        string
-	rconHost    string
-	httpServer  *http.Server
-	logger      *log.Logger
-	provisionMu sync.Mutex
-	prism       prismUploads
+	addr       string
+	rconHost   string
+	httpServer *http.Server
+	logger     *log.Logger
+	prism      prismUploads
 }
 
 type UpdateServerRequest struct {
@@ -245,8 +243,11 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.provisionMu.Lock()
-	defer s.provisionMu.Unlock()
+	unlock := s.lockProvisioning(w)
+	if unlock == nil {
+		return
+	}
+	defer unlock()
 	if req.PrismImportID != "" {
 		s.createPrismServer(w, req, config)
 		return
@@ -256,15 +257,33 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err == nil && meta.PrismForgeVersion != "" {
-		writeError(w, http.StatusConflict, "a Prism server with that name already exists; use Start or Edit to manage it")
-		return
+	if err == nil {
+		if meta.PrismForgeVersion != "" {
+			writeError(w, http.StatusConflict, "a Prism server with that name already exists; use Start or Edit to manage it")
+			return
+		}
+		if config.Port == "" {
+			config.Port = meta.Port
+		}
+		if req.EnableRcon == nil {
+			config.EnableRcon = meta.EnableRcon
+		}
+		if config.RconPort == "" {
+			config.RconPort = meta.RconPort
+		}
+		if strings.TrimSpace(req.RconPassword) == "" && meta.RconPassword != "" {
+			config.RconPassword = meta.RconPassword
+		}
 	}
-	if !s.checkServerPorts(w, config) || !s.prepareServer(w, config) {
+	if !assignServerPorts(w, config) || !s.prepareServer(w, config) {
 		return
 	}
 	if err := minecraft.StartServer(config); err != nil {
 		s.logger.Printf("failed to start server: %v", err)
+		if errors.Is(err, minecraft.ErrPortBind) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to start minecraft server")
 		return
 	}
@@ -275,19 +294,22 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) checkServerPorts(w http.ResponseWriter, config *minecraft.MinecraftConfig) bool {
-	if err := minecraft.EnsurePortAvailable(config.Port, config.WorldName); err != nil {
+func assignServerPorts(w http.ResponseWriter, config *minecraft.MinecraftConfig) bool {
+	if err := minecraft.AssignServerPorts(config); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return false
 	}
-
-	if config.EnableRcon && strings.TrimSpace(config.RconPort) != "" {
-		if err := minecraft.EnsurePortAvailable(config.RconPort, config.WorldName); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return false
-		}
-	}
 	return true
+}
+
+func (s *Server) lockProvisioning(w http.ResponseWriter) func() {
+	unlock, err := minecraft.LockProvisioning()
+	if err != nil {
+		s.logger.Printf("failed to lock server provisioning: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to prepare server configuration")
+		return nil
+	}
+	return unlock
 }
 
 func (s *Server) prepareServer(w http.ResponseWriter, config *minecraft.MinecraftConfig) bool {
@@ -315,15 +337,14 @@ func (s *Server) prepareServer(w http.ResponseWriter, config *minecraft.Minecraf
 		return false
 	}
 
-	if err := minecraft.SaveServerMetadata(config); err != nil {
-		s.logger.Printf("failed to save metadata: %v", err)
-		writeError(w, http.StatusInternalServerError, "failed to persist server metadata")
-		return false
-	}
-
 	if err := minecraft.GenerateComposeFile(config); err != nil {
 		s.logger.Printf("failed to create compose file: %v", err)
 		writeError(w, http.StatusInternalServerError, "failed to generate docker compose file")
+		return false
+	}
+	if err := minecraft.SaveServerMetadata(config); err != nil {
+		s.logger.Printf("failed to save metadata: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to persist server metadata")
 		return false
 	}
 	return true
@@ -369,10 +390,12 @@ func (s *Server) handleStopServer(w http.ResponseWriter, r *http.Request, worldN
 }
 
 func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request, worldName string) {
-	s.provisionMu.Lock()
-	defer s.provisionMu.Unlock()
-
 	defer r.Body.Close()
+	unlock := s.lockProvisioning(w)
+	if unlock == nil {
+		return
+	}
+	defer unlock()
 
 	if err := minecraft.StartServerFromCompose(worldName); err != nil {
 		s.logger.Printf("failed to start server: %v", err)
@@ -382,6 +405,10 @@ func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request, world
 		}
 		if errors.Is(err, os.ErrNotExist) {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("server %s not found", worldName))
+			return
+		}
+		if errors.Is(err, minecraft.ErrPortBind) {
+			writeError(w, http.StatusConflict, err.Error())
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "failed to start minecraft server")
@@ -395,10 +422,12 @@ func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request, world
 }
 
 func (s *Server) handleDeleteServer(w http.ResponseWriter, r *http.Request, worldName string) {
-	s.provisionMu.Lock()
-	defer s.provisionMu.Unlock()
-
 	defer r.Body.Close()
+	unlock := s.lockProvisioning(w)
+	if unlock == nil {
+		return
+	}
+	defer unlock()
 
 	cfg := minecraft.NewMinecraftConfig()
 	cfg.WorldName = worldName
@@ -440,8 +469,11 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 		return
 	}
 
-	s.provisionMu.Lock()
-	defer s.provisionMu.Unlock()
+	unlock := s.lockProvisioning(w)
+	if unlock == nil {
+		return
+	}
+	defer unlock()
 
 	meta, err := minecraft.LoadWorldMetadata(worldName)
 	if err != nil {
@@ -474,9 +506,7 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	cfg.Mods = meta.Mods
 	cfg.ExistingMods = meta.Mods
 	cfg.EnableRcon = meta.EnableRcon
-	if strings.TrimSpace(meta.RconPort) != "" {
-		cfg.RconPort = meta.RconPort
-	}
+	cfg.RconPort = meta.RconPort
 	if strings.TrimSpace(meta.RconPassword) != "" {
 		cfg.RconPassword = meta.RconPassword
 	}
@@ -516,11 +546,8 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	if strings.TrimSpace(req.RconPassword) != "" {
 		cfg.RconPassword = req.RconPassword
 	}
-	if cfg.EnableRcon && strings.TrimSpace(cfg.RconPort) != "" {
-		if err := minecraft.EnsurePortAvailable(cfg.RconPort, cfg.WorldName); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
+	if cfg.EnableRcon && (!meta.EnableRcon || cfg.RconPort != meta.RconPort) && !assignServerPorts(w, cfg) {
+		return
 	}
 	if req.Mods != nil {
 		cfg.Mods = make([]mods.Spec, 0, len(req.Mods))

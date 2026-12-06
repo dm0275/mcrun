@@ -243,10 +243,6 @@ func (s *Server) createPrismServer(w http.ResponseWriter, req CreateServerReques
 	cfg.PrismForgeVersion = pack.ForgeVersion
 	cfg.ImportedMods = selectedMods
 	cfg.MountDirs = selectedMountDirs
-	if !s.checkServerPorts(w, cfg) {
-		return
-	}
-
 	home, err := minecraft.McRunHomeDir()
 	if err != nil {
 		s.logger.Printf("failed to resolve Prism server directory: %v", err)
@@ -270,6 +266,9 @@ func (s *Server) createPrismServer(w http.ResponseWriter, req CreateServerReques
 			writeError(w, http.StatusInternalServerError, "failed to check for an existing server")
 			return
 		}
+	}
+	if !assignServerPorts(w, cfg) {
+		return
 	}
 	staging, err := os.MkdirTemp(home, ".prism-server-")
 	if err != nil {
@@ -315,6 +314,9 @@ func (s *Server) createPrismServer(w http.ResponseWriter, req CreateServerReques
 		s.logger.Printf("failed to start imported Prism server: %v", err)
 		result["status"] = "created"
 		result["warning"] = "The Prism server was created, but Docker could not start it. Check Docker, then use Start in the dashboard."
+		if errors.Is(err, minecraft.ErrPortBind) {
+			result["warning"] = "The Prism server was created, but a host TCP port is already in use. Free the port, then use Start in the dashboard."
+		}
 	}
 	writeJSON(w, http.StatusCreated, result)
 }

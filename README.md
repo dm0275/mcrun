@@ -94,7 +94,9 @@ curl http://127.0.0.1:8080/healthz
 
 ### `POST /servers`
 
-Create (or start) a Minecraft server. All JSON fields are optional besides `worldName`; unspecified values fall back to the defaults for the selected `type` (`vanilla`, `forge`, or `fabric`).
+Create (or start) a Minecraft server. Only `worldName` is required. Other fields use the defaults for the selected `type` (`vanilla`, `forge`, or `fabric`).
+
+For new worlds, omit `port` or `rconPort` or pass `"auto"` to choose the first available TCP port starting at `25565` for gameplay and `25575` for RCON. Auto skips saved assignments and TCP ports published by running Docker containers. RCON gets a port when enabled. Pass a numeric port string to choose a specific port. The dashboard defaults to **Auto** for both fields, and ports assigned to worlds stay reserved when they stop.
 
 Server images must come from `dm0275/minecraft-server`. Use `version` to select a published tag. Entries in `mountDirs` are relative to the server directory, and all bind-mount sources must resolve under `MCRUN_DIR`. These restrictions also apply when starting a saved server.
 

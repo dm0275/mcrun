@@ -31,7 +31,8 @@ fi
 	}{
 		{"disable RCON with a port conflict", true, `{"enableRcon":false}`, http.StatusOK, ""},
 		{"switch to a free port", true, `{"rconPort":"25576"}`, http.StatusOK, "25576"},
-		{"reject enabling RCON on an occupied port", false, `{"enableRcon":true}`, http.StatusBadRequest, ""},
+		{"automatically assign a port when enabling RCON", false, `{"enableRcon":true}`, http.StatusOK, "25576"},
+		{"reject enabling RCON on an occupied port", false, `{"enableRcon":true,"rconPort":"25575"}`, http.StatusBadRequest, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("MCRUN_DIR", t.TempDir())
@@ -56,7 +57,7 @@ fi
 			if res.Code != tt.wantStatus {
 				t.Fatalf("update: got %d, want %d, body %s", res.Code, tt.wantStatus, res.Body)
 			}
-			if tt.wantStatus == http.StatusBadRequest && !strings.Contains(res.Body.String(), "port 25575 is already in use by running server existing") {
+			if tt.wantStatus == http.StatusBadRequest && !strings.Contains(res.Body.String(), "RCON port 25575 is reserved by server existing") {
 				t.Fatalf("expected port conflict in response, got %s", res.Body)
 			}
 			meta, err := minecraft.LoadWorldMetadata(cfg.WorldName)

@@ -1,4 +1,4 @@
-import { Dispatch, FormEvent, ReactNode, SetStateAction, useEffect, useMemo, useState } from 'react';
+import { Dispatch, FormEvent, ReactNode, SetStateAction, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import JSZip from 'jszip';
@@ -72,11 +72,11 @@ const initialCreateState: CreateFormState = {
   type: 'vanilla',
   version: '',
   maxMemory: '3G',
-  port: '25565',
+  port: '',
   seed: '',
   mods: '',
   enableRcon: true,
-  rconPort: '25575',
+  rconPort: '',
   rconPassword: 'minecraft',
 };
 
@@ -93,8 +93,6 @@ function togglePrismSelection(previous: Set<string>, item: string, checked: bool
 export default function App() {
   const [createForm, setCreateForm] = useState<CreateFormState>(initialCreateState);
   const queryClient = useQueryClient();
-  const [portError, setPortError] = useState<string | null>(null);
-  const [rconPortError, setRconPortError] = useState<string | null>(null);
   const [manifestError, setManifestError] = useState<string | null>(null);
   const [selectedServer, setSelectedServer] = useState<ServerInfo | null>(null);
   const [prismMods, setPrismMods] = useState<Set<string>>(new Set());
@@ -127,12 +125,11 @@ export default function App() {
         prismMods: prism ? Array.from(prismMods) : undefined,
         prismMountDirs: prism ? Array.from(prismMountDirs) : undefined,
         enableRcon: createForm.enableRcon,
-        rconPort: createForm.rconPort.trim() || undefined,
+        rconPort: createForm.enableRcon ? createForm.rconPort.trim() || undefined : undefined,
         rconPassword: createForm.rconPassword.trim() || undefined,
       }),
-    onSuccess: () => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['servers'] });
-      setPortError(null);
     },
   });
 
@@ -198,57 +195,16 @@ export default function App() {
     queryFn: listServers,
   });
 
-  const findPortConflict = useMemo(() => {
-    return (port: string, excludeWorld?: string) => {
-      if (!serversQuery.data) {
-        return undefined;
-      }
-      const normalized = port.trim();
-      return serversQuery.data.find(
-        (server) =>
-          server.status === 'running' &&
-          server.metadata?.port === normalized &&
-          server.worldName !== excludeWorld,
-      );
-    };
-  }, [serversQuery.data]);
-  const findRconConflict = useMemo(() => {
-    return (port: string, excludeWorld?: string) => {
-      if (!serversQuery.data) {
-        return undefined;
-      }
-      const normalized = port.trim();
-      return serversQuery.data.find(
-        (server) =>
-          server.status === 'running' &&
-          server.metadata?.rconPort === normalized &&
-          server.worldName !== excludeWorld,
-      );
-    };
-  }, [serversQuery.data]);
+  const findRunningPortConflict = (port: string, excludeWorld: string) =>
+    serversQuery.data?.find(
+      (server) => server.status === 'running' && server.worldName !== excludeWorld &&
+        (server.metadata?.port === port || (server.metadata?.enableRcon && server.metadata.rconPort === port)),
+    );
 
   const onSubmitCreate = (event: FormEvent) => {
     event.preventDefault();
-    setPortError(null);
-    setRconPortError(null);
     if (!createForm.worldName.trim() || prismUpload.isPending) {
       return;
-    }
-    const desiredPort = createForm.port.trim() || '25565';
-    const conflict = findPortConflict(desiredPort);
-    if (conflict) {
-      setPortError(`Port ${desiredPort} is already used by ${conflict.worldName}. Stop it first.`);
-      return;
-    }
-    if (createForm.enableRcon) {
-      const desiredRconPort = createForm.rconPort.trim() || '25575';
-      const rconConflict = findRconConflict(desiredRconPort);
-      if (rconConflict) {
-        setRconPortError(
-          `RCON port ${desiredRconPort} is already used by ${rconConflict.worldName}. Stop it first.`,
-        );
-        return;
-      }
     }
     createMutation.mutate(undefined, {
       onSuccess: () => {
@@ -441,30 +397,22 @@ export default function App() {
           </label>
 
           <label>
-            Port
+            Game port
             <input
               type="text"
+              inputMode="numeric"
               value={createForm.port}
-              onChange={(e) => {
-                setCreateForm({ ...createForm, port: e.target.value });
-                if (portError) {
-                  setPortError(null);
-                }
-              }}
-              placeholder="25565"
+              onChange={(e) => setCreateForm({ ...createForm, port: e.target.value })}
+              placeholder="Auto"
             />
           </label>
-          {portError && <p className="error">{portError}</p>}
 
           <div className="inline-fields">
             <label className="checkbox-row">
               <input
                 type="checkbox"
                 checked={createForm.enableRcon}
-                onChange={(e) => {
-                  setCreateForm({ ...createForm, enableRcon: e.target.checked });
-                  setRconPortError(null);
-                }}
+                onChange={(e) => setCreateForm({ ...createForm, enableRcon: e.target.checked })}
               />
               Enable RCON
             </label>
@@ -472,14 +420,10 @@ export default function App() {
               RCON port
               <input
                 type="text"
+                inputMode="numeric"
                 value={createForm.rconPort}
-                onChange={(e) => {
-                  setCreateForm({ ...createForm, rconPort: e.target.value });
-                  if (rconPortError) {
-                    setRconPortError(null);
-                  }
-                }}
-                placeholder="25575"
+                onChange={(e) => setCreateForm({ ...createForm, rconPort: e.target.value })}
+                placeholder="Auto"
                 disabled={!createForm.enableRcon}
               />
             </label>
@@ -494,7 +438,6 @@ export default function App() {
               />
             </label>
           </div>
-          {rconPortError && <p className="error">{rconPortError}</p>}
 
           <label>
             CurseForge mods (comma separated `projectId:fileId`)
@@ -614,12 +557,12 @@ export default function App() {
                   }
                   portConflict={
                     server.metadata?.port
-                      ? findPortConflict(server.metadata.port, server.worldName)
+                      ? findRunningPortConflict(server.metadata.port, server.worldName)
                       : undefined
                   }
                   rconConflict={
                     server.metadata?.rconPort && server.metadata.enableRcon
-                      ? findRconConflict(server.metadata.rconPort, server.worldName)
+                      ? findRunningPortConflict(server.metadata.rconPort, server.worldName)
                       : undefined
                   }
                   updateBusy={
@@ -842,7 +785,7 @@ function ServerRow({
           mods: modsChanged ? modsList : undefined,
           disabledPrismMods: prismModsChanged ? disabledPrismMods : undefined,
           enableRcon: editForm.enableRcon,
-          rconPort: editForm.enableRcon ? editForm.rconPort.trim() || undefined : undefined,
+          rconPort: editForm.enableRcon ? editForm.rconPort.trim() || 'auto' : undefined,
           rconPassword: editForm.enableRcon ? editForm.rconPassword.trim() || undefined : undefined,
         },
         {
@@ -1022,9 +965,10 @@ function ServerRow({
                     RCON port
                     <input
                       type="text"
+                      inputMode="numeric"
                       value={editForm.rconPort}
                       onChange={(e) => setEditForm((prev) => ({ ...prev, rconPort: e.target.value }))}
-                      placeholder="25575"
+                      placeholder="Auto"
                       disabled={!editForm.enableRcon}
                     />
                   </label>
@@ -1543,7 +1487,7 @@ function buildEditFormState(meta?: ServerMetadata): EditFormState {
     newMod: { projectId: '', fileId: '', version: '' },
     addError: null,
     enableRcon: meta?.enableRcon ?? false,
-    rconPort: (meta?.rconPort || '25575').trim(),
+    rconPort: (meta?.rconPort || '').trim(),
     rconPassword: (meta?.rconPassword || 'minecraft').trim(),
   };
 }

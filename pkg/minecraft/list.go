@@ -23,6 +23,10 @@ type ServerInfo struct {
 // ListServers enumerates the directories under the mcrun home directory and
 // reports basic metadata for each potential server.
 func ListServers() ([]ServerInfo, error) {
+	return listServers(true)
+}
+
+func listServers(includeStatus bool) ([]ServerInfo, error) {
 	mcRunDir, err := McRunHomeDir()
 	if err != nil {
 		return nil, err
@@ -54,7 +58,9 @@ func ListServers() ([]ServerInfo, error) {
 
 		composeFile := fmt.Sprintf("%s/docker-compose-%s.yaml", mcRunDir, name)
 		info.HasCompose = utils.FileExists(composeFile)
-		info.Status = GetServerStatus(name)
+		if includeStatus {
+			info.Status = GetServerStatus(name)
+		}
 
 		if meta, err := loadServerMetadataInDataDir(mcRunDir, name); err == nil {
 			info.Metadata = meta

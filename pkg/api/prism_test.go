@@ -73,12 +73,15 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	}
 
 	writePrismTestFile(t, filepath.Join(home, "existing", "world", "level.dat"), "existing world", 0o644)
+	writePrismTestFile(t, filepath.Join(home, "existing", "metadata.json"), `{"worldName":"existing","port":"25565","enableRcon":true,"rconPort":"25575"}`, 0o644)
 	create := func(world string, selectedMods, selectedFolders []string) *httptest.ResponseRecorder {
+		enableRcon := true
 		body, err := json.Marshal(CreateServerRequest{
 			WorldName:      world,
 			PrismImportID:  pack.ID,
 			PrismMods:      selectedMods,
 			PrismMountDirs: selectedFolders,
+			EnableRcon:     &enableRcon,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -129,6 +132,9 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	meta, err := minecraft.LoadServerMetadata(root)
 	if err != nil || len(meta.ImportedMods) != 1 || meta.ImportedMods[0] != "a.jar" || meta.PrismForgeVersion != "47.4.10" {
 		t.Fatalf("unexpected metadata: %+v, %v", meta, err)
+	}
+	if meta.Port != "25566" || meta.RconPort != "25576" {
+		t.Fatalf("expected automatic ports to skip existing world, got game %s and RCON %s", meta.Port, meta.RconPort)
 	}
 	if strings.Join(meta.MountDirs, ",") != strings.Join(folders, ",") {
 		t.Fatalf("unexpected mounts in metadata: %v", meta.MountDirs)

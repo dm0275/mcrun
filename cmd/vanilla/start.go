@@ -2,11 +2,11 @@ package vanilla
 
 import (
 	"fmt"
+
 	"github.com/dm0275/mcrun/cmd/common"
 	"github.com/dm0275/mcrun/pkg/minecraft"
 	"github.com/dm0275/mcrun/utils"
 	"github.com/spf13/cobra"
-	"strings"
 )
 
 func NewStartCmd() *cobra.Command {
@@ -16,18 +16,17 @@ func NewStartCmd() *cobra.Command {
 		Short: "Launch a Minecraft server instance.",
 		Run: func(cmd *cobra.Command, args []string) {
 			fmt.Println(fmt.Sprintf("Starting server: %s", mcConfig.WorldName))
+			unlock, err := minecraft.LockProvisioning()
+			utils.CheckErr(err)
+			defer unlock()
 
 			// Setup directories
-			err := minecraft.SetupDirectories(mcConfig)
+			err = minecraft.SetupDirectories(mcConfig)
 			utils.CheckErr(err)
 
-			err = minecraft.EnsurePortAvailable(mcConfig.Port, mcConfig.WorldName)
+			meta, _ := minecraft.LoadServerMetadata(mcConfig.RootDir)
+			err = common.AssignStartPorts(cmd, mcConfig, meta)
 			utils.CheckErr(err)
-
-			if mcConfig.EnableRcon && strings.TrimSpace(mcConfig.RconPort) != "" {
-				err = minecraft.EnsurePortAvailable(mcConfig.RconPort, mcConfig.WorldName)
-				utils.CheckErr(err)
-			}
 
 			// Generate server properties
 			if mcConfig.LocalServerConfig {

@@ -18,9 +18,14 @@ func NewDeleteCmd() *cobra.Command {
 		Short: "Stop and delete a Minecraft server",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			worldName = strings.TrimSpace(worldName)
-			if worldName == "" {
-				return fmt.Errorf("world name is required")
+			if err := minecraft.ValidateWorldName(worldName); err != nil {
+				return err
 			}
+			unlock, err := minecraft.LockProvisioning()
+			if err != nil {
+				return err
+			}
+			defer unlock()
 
 			cfg := minecraft.NewMinecraftConfig()
 			cfg.WorldName = worldName

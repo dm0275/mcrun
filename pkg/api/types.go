@@ -66,9 +66,7 @@ func (r CreateServerRequest) ToMinecraftConfig() (*minecraft.MinecraftConfig, er
 	if strings.TrimSpace(r.Version) != "" {
 		cfg.Version = r.Version
 	}
-	if strings.TrimSpace(r.Port) != "" {
-		cfg.Port = r.Port
-	}
+	cfg.Port = strings.TrimSpace(r.Port)
 	if strings.TrimSpace(r.MaxMemory) != "" {
 		cfg.MaxMemory = r.MaxMemory
 	}
@@ -96,9 +94,7 @@ func (r CreateServerRequest) ToMinecraftConfig() (*minecraft.MinecraftConfig, er
 	if r.EnableRcon != nil {
 		cfg.EnableRcon = *r.EnableRcon
 	}
-	if strings.TrimSpace(r.RconPort) != "" {
-		cfg.RconPort = r.RconPort
-	}
+	cfg.RconPort = strings.TrimSpace(r.RconPort)
 	if strings.TrimSpace(r.RconPassword) != "" {
 		cfg.RconPassword = r.RconPassword
 	}

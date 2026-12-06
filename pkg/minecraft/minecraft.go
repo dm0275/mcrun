@@ -2,6 +2,7 @@ package minecraft
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/dm0275/mcrun/utils"
 )
+
+var ErrPortBind = errors.New("a host TCP port is already in use")
 
 func GetComposeFile(mcconfig *MinecraftConfig) (string, error) {
 	if err := ValidateWorldName(mcconfig.WorldName); err != nil {
@@ -49,7 +52,7 @@ func GenerateComposeFile(mcconfig *MinecraftConfig) error {
     ports:
       - {{ quote (printf "%s:25565" .Port) }}
       {{- if .EnableRcon }}
-      - {{ quote (printf "%s:%s" .RconPort .RconPort) }}
+      - {{ quote (printf "%s:25575" .RconPort) }}
       {{- end }}
     volumes:
       - type: bind
@@ -84,7 +87,7 @@ func GenerateComposeFile(mcconfig *MinecraftConfig) error {
       {{- end}}
       {{- if .EnableRcon }}
       - ENABLE_RCON=true
-      - {{ quote (printf "RCON_PORT=%s" .RconPort) }}
+      - RCON_PORT=25575
       - {{ quote (printf "RCON_PASSWORD=%s" .RconPassword) }}
       {{- end}}
       - MAX_PLAYERS
@@ -151,13 +154,7 @@ func StartServer(mcconfig *MinecraftConfig) error {
 		},
 	}
 
-	out, err := utils.Exec(execCfg)
-	if err != nil {
-		fmt.Println(out)
-		return err
-	}
-
-	return nil
+	return runComposeUp(execCfg)
 }
 
 func StartServerFromCompose(worldName string) error {
@@ -202,13 +199,18 @@ func StartServerFromCompose(worldName string) error {
 	if err := validateSavedCompose(composeFile, worldName, execCfg.Environment); err != nil {
 		return err
 	}
-	out, execErr := utils.Exec(execCfg)
-	if execErr != nil {
-		fmt.Println(out)
-		return execErr
-	}
+	return runComposeUp(execCfg)
+}
 
-	return nil
+func runComposeUp(cfg utils.ExecConfig) error {
+	out, err := utils.Exec(cfg)
+	if err != nil {
+		fmt.Println(out)
+		if strings.Contains(out, "port is already allocated") || strings.Contains(out, "address already in use") {
+			return ErrPortBind
+		}
+	}
+	return err
 }
 
 func StopServer(dockerComposeFile string) error {
