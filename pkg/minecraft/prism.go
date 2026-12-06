@@ -32,8 +32,8 @@ var prismFolders = []struct {
 	{"defaultconfigs", true},
 	{"journeymap/server", false},
 	{"kubejs", true},
-	{"limitless_vehicle", true},
-	{"tacz", true},
+	{"limitless_vehicle", false},
+	{"tacz", false},
 }
 
 // PrismArchive describes the server files available in a native Prism export.

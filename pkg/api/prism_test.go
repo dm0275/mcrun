@@ -68,7 +68,7 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 		t.Fatalf("expected both Forge versions in preview: %s", preview.Body)
 	}
 	if strings.Join(pack.MountDirs, ",") != "config,customnpcs,defaultconfigs,journeymap/server,kubejs,limitless_vehicle,tacz" ||
-		strings.Join(pack.DefaultMountDirs, ",") != "config,defaultconfigs,kubejs,limitless_vehicle,tacz" {
+		strings.Join(pack.DefaultMountDirs, ",") != "config,defaultconfigs,kubejs" {
 		t.Fatalf("unexpected folder choices: %s", preview.Body)
 	}
 

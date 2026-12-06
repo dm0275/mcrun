@@ -216,7 +216,7 @@ Response:
 [
   {
     "worldName": "my-forge-world",
-    "path": "/Users/me/.mcrun/my-forge-world",
+    "path": "/path/to/mcrun-data/my-forge-world",
     "status": "running",
     "hasCompose": true,
     "metadata": {
@@ -275,7 +275,7 @@ Existing mods inside the `mods` directory are left untouched; remote downloads a
 
 ### Import a Prism Launcher instance
 
-In **Create New Server**, choose **Import Prism Launcher ZIP** and select a native Prism export with its mods folder included. Review the bundled JARs, deselect client-only mods, and choose the folders to copy and mount for the new server. The preview selects `config/`, `defaultconfigs/`, `kubejs/`, `tacz/`, and `limitless_vehicle/` when present. Select `customnpcs/` or `journeymap/server/` to bring over those settings.
+In **Create New Server**, choose **Import Prism Launcher ZIP** and select a native Prism export with its mods folder included. Review the bundled JARs, deselect client-only mods, and choose the folders to copy and mount for the new server. The preview selects `config/`, `defaultconfigs/`, and `kubejs/` when present. Select any additional folders your modpack needs.
 
 Prism import creates a fresh world for **Minecraft 1.20.1 with Forge**. The default image uses Forge **47.3.6**. The import preview warns when the instance requests a different Forge build.
 
@@ -318,6 +318,8 @@ Start the API and Vite together from the repo root with a JDK, Go, and Node.js a
 ```
 
 Open `http://localhost:5173`. The task installs the UI dependencies if needed. Press `Ctrl+C` to stop the API and Vite. Minecraft containers can be managed separately from the dashboard or CLI.
+
+Vite listens on loopback by default. For development over a LAN or through a reverse proxy, set `MCRUN_DEV_HOST` to the interface address to listen on and `MCRUN_DEV_HMR_HOST` to the hostname the browser uses for hot reload, if needed. Export these variables in your shell or add them to `.local/.env.development` at the repository root.
 
 ### Building from Source
 
