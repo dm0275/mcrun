@@ -96,6 +96,8 @@ curl http://127.0.0.1:8080/healthz
 
 Create (or start) a Minecraft server. All JSON fields are optional besides `worldName`; unspecified values fall back to the defaults for the selected `type` (`vanilla`, `forge`, or `fabric`).
 
+Server images must come from `dm0275/minecraft-server`. Use `version` to select a published tag. Entries in `mountDirs` are relative to the server directory, and all bind-mount sources must resolve under `MCRUN_DIR`. These restrictions also apply when starting a saved server.
+
 ```bash
 curl -X POST http://127.0.0.1:8080/servers \
   -H 'Content-Type: application/json' \

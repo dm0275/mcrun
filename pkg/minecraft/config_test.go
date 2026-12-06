@@ -181,7 +181,9 @@ func TestSetupDirectories(t *testing.T) {
 				t.Setenv("MCRUN_DIR", homeDir)
 			}
 
-			if err := SetupDirectories(tt.args.mcconfig); (err != nil) != tt.wantErr {
+			cfg := NewMinecraftConfig()
+			cfg.WorldName = tt.args.mcconfig.WorldName
+			if err := SetupDirectories(cfg); (err != nil) != tt.wantErr {
 				t.Errorf("SetupDirectories() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})

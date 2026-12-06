@@ -10,7 +10,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -179,6 +178,10 @@ func (s *Server) handleServerByName(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "world name missing")
 		return
 	}
+	if err := minecraft.ValidateWorldName(worldName); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	if len(parts) == 1 && r.Method == http.MethodPatch {
 		s.handleUpdateServer(w, r, worldName)
@@ -247,12 +250,14 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 		s.createPrismServer(w, req, config)
 		return
 	}
-	if home, err := minecraft.McRunHomeDir(); err == nil {
-		meta, err := minecraft.LoadServerMetadata(filepath.Join(home, config.WorldName))
-		if err == nil && meta.PrismForgeVersion != "" {
-			writeError(w, http.StatusConflict, "a Prism server with that name already exists; use Start or Edit to manage it")
-			return
-		}
+	meta, err := minecraft.LoadWorldMetadata(config.WorldName)
+	if errors.Is(err, minecraft.ErrOutsideDataDir) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err == nil && meta.PrismForgeVersion != "" {
+		writeError(w, http.StatusConflict, "a Prism server with that name already exists; use Start or Edit to manage it")
+		return
 	}
 	if !s.checkServerPorts(w, config) || !s.prepareServer(w, config) {
 		return
@@ -286,6 +291,10 @@ func (s *Server) checkServerPorts(w http.ResponseWriter, config *minecraft.Minec
 
 func (s *Server) prepareServer(w http.ResponseWriter, config *minecraft.MinecraftConfig) bool {
 	if err := minecraft.SetupDirectories(config); err != nil {
+		if errors.Is(err, minecraft.ErrOutsideDataDir) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return false
+		}
 		s.logger.Printf("failed to setup directories: %v", err)
 		writeError(w, http.StatusInternalServerError, "failed to prepare server directories")
 		return false
@@ -366,6 +375,10 @@ func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request, world
 
 	if err := minecraft.StartServerFromCompose(worldName); err != nil {
 		s.logger.Printf("failed to start server: %v", err)
+		if errors.Is(err, minecraft.ErrUnsafeCompose) || errors.Is(err, minecraft.ErrOutsideDataDir) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("server %s not found", worldName))
 			return
@@ -429,16 +442,12 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	s.provisionMu.Lock()
 	defer s.provisionMu.Unlock()
 
-	mcRunDir, err := minecraft.McRunHomeDir()
+	meta, err := minecraft.LoadWorldMetadata(worldName)
 	if err != nil {
-		s.logger.Printf("failed to resolve mcrun home: %v", err)
-		writeError(w, http.StatusInternalServerError, "failed to load server metadata")
-		return
-	}
-
-	rootDir := filepath.Join(mcRunDir, worldName)
-	meta, err := minecraft.LoadServerMetadata(rootDir)
-	if err != nil {
+		if errors.Is(err, minecraft.ErrOutsideDataDir) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("server %s not found", worldName))
 			return
@@ -477,7 +486,15 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 		cfg.MinMemory = meta.MinMemory
 	}
 
+	if err := cfg.ValidateProvisioning(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := minecraft.SetupDirectories(cfg); err != nil {
+		if errors.Is(err, minecraft.ErrOutsideDataDir) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		s.logger.Printf("failed to setup directories for %s: %v", worldName, err)
 		writeError(w, http.StatusInternalServerError, "failed to prepare server directories")
 		return
@@ -584,16 +601,12 @@ func (s *Server) handleRconCommand(w http.ResponseWriter, r *http.Request, world
 		return
 	}
 
-	mcRunDir, err := minecraft.McRunHomeDir()
+	meta, err := minecraft.LoadWorldMetadata(worldName)
 	if err != nil {
-		s.logger.Printf("failed to resolve mcrun home: %v", err)
-		writeError(w, http.StatusInternalServerError, "failed to load server metadata")
-		return
-	}
-
-	rootDir := filepath.Join(mcRunDir, worldName)
-	meta, err := minecraft.LoadServerMetadata(rootDir)
-	if err != nil {
+		if errors.Is(err, minecraft.ErrOutsideDataDir) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("server %s not found", worldName))
 			return

@@ -183,8 +183,7 @@ func (s *Server) createPrismServer(w http.ResponseWriter, req CreateServerReques
 	defaults := minecraft.NewMinecraftForgeConfig()
 	tag := "forge-" + minecraft.PrismMinecraftVersion
 	if (req.Type != "" && cfg.ServerType != "forge") ||
-		(req.Version != "" && cfg.Version != tag) ||
-		(req.Image != "" && cfg.Image != defaults.Image) {
+		(req.Version != "" && cfg.Version != tag) {
 		writeError(w, http.StatusBadRequest, "Prism imports require the default Forge 1.20.1 image")
 		return
 	}

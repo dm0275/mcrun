@@ -93,3 +93,23 @@ func LoadServerMetadata(rootDir string) (*ServerMetadata, error) {
 
 	return &meta, nil
 }
+
+// LoadWorldMetadata reads metadata for a server under the configured data directory.
+func LoadWorldMetadata(worldName string) (*ServerMetadata, error) {
+	dir, err := McRunHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	return loadServerMetadataInDataDir(dir, worldName)
+}
+
+func loadServerMetadataInDataDir(dataDir, worldName string) (*ServerMetadata, error) {
+	if err := ValidateWorldName(worldName); err != nil {
+		return nil, err
+	}
+	root := filepath.Join(dataDir, worldName)
+	if err := validateDataPaths(dataDir, root, filepath.Join(root, metadataFileName)); err != nil {
+		return nil, err
+	}
+	return LoadServerMetadata(root)
+}

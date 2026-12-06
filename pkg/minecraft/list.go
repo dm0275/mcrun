@@ -56,7 +56,7 @@ func ListServers() ([]ServerInfo, error) {
 		info.HasCompose = utils.FileExists(composeFile)
 		info.Status = GetServerStatus(name)
 
-		if meta, err := LoadServerMetadata(info.Path); err == nil {
+		if meta, err := loadServerMetadataInDataDir(mcRunDir, name); err == nil {
 			info.Metadata = meta
 		}
 

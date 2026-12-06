@@ -132,7 +132,7 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"forge-1.20.1", ":/opt/minecraft/config", ":/opt/minecraft/defaultconfigs", ":/opt/minecraft/kubejs", "JAVA_MAX_MEM=6G"} {
+	for _, want := range []string{"forge-1.20.1", "/opt/minecraft/config", "/opt/minecraft/defaultconfigs", "/opt/minecraft/kubejs", "JAVA_MAX_MEM=6G"} {
 		if !strings.Contains(string(compose), want) {
 			t.Fatalf("missing %s in regenerated Compose:\n%s", want, compose)
 		}

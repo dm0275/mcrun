@@ -48,10 +48,6 @@ func (r CreateServerRequest) ToMinecraftConfig() (*minecraft.MinecraftConfig, er
 	if worldName == "" {
 		return nil, errWorldNameRequired
 	}
-	if strings.ContainsAny(worldName, `/\`) {
-		return nil, fmt.Errorf("worldName %q contains invalid path characters", worldName)
-	}
-
 	var cfg *minecraft.MinecraftConfig
 	switch strings.ToLower(strings.TrimSpace(r.Type)) {
 	case "", "vanilla":
@@ -116,5 +112,8 @@ func (r CreateServerRequest) ToMinecraftConfig() (*minecraft.MinecraftConfig, er
 		cfg.Mods = append(cfg.Mods, modSpec)
 	}
 
+	if err := cfg.ValidateProvisioning(); err != nil {
+		return nil, err
+	}
 	return cfg, nil
 }

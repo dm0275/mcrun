@@ -3,68 +3,89 @@ package minecraft
 import (
 	"bytes"
 	"fmt"
-	"strings"
-
-	"github.com/dm0275/mcrun/utils"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"text/template"
+
+	"github.com/dm0275/mcrun/utils"
 )
 
 func GetComposeFile(mcconfig *MinecraftConfig) (string, error) {
+	if err := ValidateWorldName(mcconfig.WorldName); err != nil {
+		return "", err
+	}
 	mcRunDir, err := McRunHomeDir()
 	if err != nil {
 		return "", err
 	}
 
-	dockerComposeFilePath := fmt.Sprintf("%s/docker-compose-%s.yaml", mcRunDir, mcconfig.WorldName)
-	if !utils.FileExists(dockerComposeFilePath) {
-		return "", fmt.Errorf("docker compose file %s does not exist: %w", dockerComposeFilePath, os.ErrNotExist)
+	dockerComposeFilePath := composePath(mcRunDir, mcconfig.WorldName)
+	if err := validateDataPaths(mcRunDir, dockerComposeFilePath); err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(dockerComposeFilePath); err != nil {
+		return "", err
 	}
 
 	return dockerComposeFilePath, nil
 }
 
 func GenerateComposeFile(mcconfig *MinecraftConfig) error {
-	dockerComposeFilePath := fmt.Sprintf("%s/docker-compose-%s.yaml", mcconfig.McRunDir, mcconfig.WorldName)
+	if err := mcconfig.ValidateProvisioning(); err != nil {
+		return err
+	}
+	if err := mcconfig.validateDataPaths(); err != nil {
+		return err
+	}
+	dockerComposeFilePath := composePath(mcconfig.McRunDir, mcconfig.WorldName)
 	dockerComposeData := `services:
-  {{ .WorldName }}:
+  {{ quote .WorldName }}:
     tty: true
     stdin_open: true
-    image: "{{ .Image }}:{{ .Version }}"
-    container_name: "{{ .WorldName }}-minecraft"
+    image: {{ quote (printf "%s:%s" .Image .Version) }}
+    container_name: {{ quote (printf "%s-minecraft" .WorldName) }}
     ports:
-      - "{{ .Port }}:25565"
+      - {{ quote (printf "%s:25565" .Port) }}
       {{- if .EnableRcon }}
-      - "{{ .RconPort }}:{{ .RconPort }}"
+      - {{ quote (printf "%s:%s" .RconPort .RconPort) }}
       {{- end }}
     volumes:
-      - {{ .WorldDir }}:/opt/minecraft/world
-      - {{ .ModsDir }}:/opt/minecraft/mods
+      - type: bind
+        source: {{ quote .WorldDir }}
+        target: /opt/minecraft/world
+      - type: bind
+        source: {{ quote .ModsDir }}
+        target: /opt/minecraft/mods
       {{- if .LocalServerConfig }}
-      - {{ .ServerConfigFile }}:/opt/minecraft/server.properties
+      - type: bind
+        source: {{ quote .ServerConfigFile }}
+        target: /opt/minecraft/server.properties
       {{- end }}
-      {{- if .MountDirs }}
-      {{- range $index, $dir := .MountDirs }}
-      - {{ $.RootDir }}/{{ $dir }}:/opt/minecraft/{{ $dir }}
-      {{- end }}
+      {{- range $dir := .MountDirs }}
+      - type: bind
+        source: {{ quote (join $.RootDir $dir) }}
+        target: {{ quote (printf "/opt/minecraft/%s" $dir) }}
+        bind:
+          create_host_path: true
       {{- end }}
     environment:
-      - JAVA_MIN_MEM={{ .MinMemory }}
-      - JAVA_MAX_MEM={{ .MaxMemory }}
+      - {{ quote (printf "JAVA_MIN_MEM=%s" .MinMemory) }}
+      - {{ quote (printf "JAVA_MAX_MEM=%s" .MaxMemory) }}
       {{- if .LocalServerConfig }}
       - LOAD_PROPERTY_FILE=true
       {{- end }}
       {{- if .GameMode }}
-      - GAMEMODE={{ .GameMode }}
+      - {{ quote (printf "GAMEMODE=%s" .GameMode) }}
       {{- end }}
       {{- if .EnableCmdBlock }}
-      - ENABLE_CMD_BLOCK={{ .EnableCmdBlock }}
+      - ENABLE_CMD_BLOCK=true
       {{- end}}
       {{- if .EnableRcon }}
-      - ENABLE_RCON={{ .EnableRcon }}
-      - RCON_PORT={{ .RconPort }}
-      - RCON_PASSWORD={{ .RconPassword }}
+      - ENABLE_RCON=true
+      - {{ quote (printf "RCON_PORT=%s" .RconPort) }}
+      - {{ quote (printf "RCON_PASSWORD=%s" .RconPassword) }}
       {{- end}}
       - MAX_PLAYERS
       - DIFFICULTY
@@ -84,7 +105,7 @@ func GenerateComposeFile(mcconfig *MinecraftConfig) error {
       - RESOURCE_PACK_SHA1
       - MAX_WORLD_SIZE
       {{- if .Seed }}
-      - LEVEL_SEED={{ .Seed }}
+      - {{ quote (printf "LEVEL_SEED=%s" .Seed) }}
       {{- end}}
 volumes:
   world: {}
@@ -93,7 +114,13 @@ volumes:
 `
 
 	data := &bytes.Buffer{}
-	tmpl := template.Must(template.New("").Parse(dockerComposeData))
+	tmpl := template.Must(template.New("").Funcs(template.FuncMap{
+		"join": filepath.Join,
+		"quote": func(value string) string {
+			// Quote the YAML scalar and disable Compose environment interpolation.
+			return strconv.Quote(strings.ReplaceAll(value, "$", "$$"))
+		},
+	}).Parse(dockerComposeData))
 	if err := tmpl.Execute(data, mcconfig); err != nil {
 		return err
 	}
@@ -157,7 +184,7 @@ func StartServerFromCompose(worldName string) error {
 	}
 
 	if mcRunDir, err := McRunHomeDir(); err == nil {
-		if meta, metaErr := LoadServerMetadata(filepath.Join(mcRunDir, worldName)); metaErr == nil {
+		if meta, metaErr := loadServerMetadataInDataDir(mcRunDir, worldName); metaErr == nil {
 			if strings.TrimSpace(meta.MinMemory) != "" {
 				cfg.MinMemory = meta.MinMemory
 			}
@@ -172,6 +199,9 @@ func StartServerFromCompose(worldName string) error {
 		"JAVA_MAX_MEM": cfg.MaxMemory,
 	}
 
+	if err := validateSavedCompose(composeFile, worldName, execCfg.Environment); err != nil {
+		return err
+	}
 	out, execErr := utils.Exec(execCfg)
 	if execErr != nil {
 		fmt.Println(out)
@@ -202,8 +232,8 @@ func StopServer(dockerComposeFile string) error {
 }
 
 func DeleteServerResources(worldName string) error {
-	if worldName == "" {
-		return fmt.Errorf("world name is required to delete resources")
+	if err := ValidateWorldName(worldName); err != nil {
+		return err
 	}
 
 	mcRunDir, err := McRunHomeDir()
@@ -212,7 +242,10 @@ func DeleteServerResources(worldName string) error {
 	}
 
 	rootDir := filepath.Join(mcRunDir, worldName)
-	composeFile := fmt.Sprintf("%s/docker-compose-%s.yaml", mcRunDir, worldName)
+	composeFile := composePath(mcRunDir, worldName)
+	if err := validateDataPaths(mcRunDir, rootDir, composeFile); err != nil {
+		return err
+	}
 
 	if utils.FileExists(composeFile) {
 		if err := os.Remove(composeFile); err != nil {
