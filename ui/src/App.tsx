@@ -78,6 +78,16 @@ const initialCreateState: CreateFormState = {
   rconPassword: 'minecraft',
 };
 
+function togglePrismSelection(previous: Set<string>, item: string, checked: boolean) {
+  const selected = new Set(previous);
+  if (checked) {
+    selected.add(item);
+  } else {
+    selected.delete(item);
+  }
+  return selected;
+}
+
 export default function App() {
   const [createForm, setCreateForm] = useState<CreateFormState>(initialCreateState);
   const queryClient = useQueryClient();
@@ -86,10 +96,12 @@ export default function App() {
   const [manifestError, setManifestError] = useState<string | null>(null);
   const [selectedServer, setSelectedServer] = useState<ServerInfo | null>(null);
   const [prismMods, setPrismMods] = useState<Set<string>>(new Set());
+  const [prismMountDirs, setPrismMountDirs] = useState<Set<string>>(new Set());
   const prismUpload = useMutation({
     mutationFn: uploadPrismZip,
     onSuccess: (preview, file) => {
       setPrismMods(new Set(preview.mods));
+      setPrismMountDirs(new Set(preview.defaultMountDirs ?? preview.mountDirs));
       setCreateForm((prev) => ({
         ...prev,
         worldName: prev.worldName || slugifyWorldName(file.name.replace(/\.zip$/i, '')),
@@ -111,6 +123,7 @@ export default function App() {
         curseForgeMods: parseModsInput(createForm.mods),
         prismImportId: prism?.id,
         prismMods: prism ? Array.from(prismMods) : undefined,
+        prismMountDirs: prism ? Array.from(prismMountDirs) : undefined,
         enableRcon: createForm.enableRcon,
         rconPort: createForm.rconPort.trim() || undefined,
         rconPassword: createForm.rconPassword.trim() || undefined,
@@ -239,6 +252,7 @@ export default function App() {
         setCreateForm(initialCreateState);
         prismUpload.reset();
         setPrismMods(new Set());
+        setPrismMountDirs(new Set());
       },
     });
   };
@@ -315,6 +329,7 @@ export default function App() {
                     void discardPrismImport(prism.id).catch(() => {});
                     prismUpload.reset();
                     setPrismMods(new Set());
+                    setPrismMountDirs(new Set());
                     createMutation.reset();
                   }}
                 >
@@ -327,7 +342,7 @@ export default function App() {
                 </p>
               )}
               <p className="muted">Deselect any mods that are only needed on the Minecraft client.</p>
-              <div className="mod-list prism-mods" aria-label="Bundled mods">
+              <div className="mod-list prism-checklist" role="group" aria-label="Bundled mods">
                 {prism.mods.map((mod) => (
                   <label className="checkbox-row" key={mod}>
                     <input
@@ -336,15 +351,7 @@ export default function App() {
                       disabled={createMutation.isPending}
                       onChange={(event) => {
                         const checked = event.currentTarget.checked;
-                        setPrismMods((previous) => {
-                          const selected = new Set(previous);
-                          if (checked) {
-                            selected.add(mod);
-                          } else {
-                            selected.delete(mod);
-                          }
-                          return selected;
-                        });
+                        setPrismMods((previous) => togglePrismSelection(previous, mod, checked));
                       }}
                     />
                     <span>{mod}</span>
@@ -352,7 +359,23 @@ export default function App() {
                 ))}
               </div>
               {prism.mountDirs.length > 0 && (
-                <p className="muted">Included folders · {prism.mountDirs.join(', ')}</p>
+                <div className="mod-list prism-checklist" role="group" aria-label="Server folders">
+                  <p className="mod-list-title">Server folders</p>
+                  {prism.mountDirs.map((dir) => (
+                    <label className="checkbox-row" key={dir}>
+                      <input
+                        type="checkbox"
+                        checked={prismMountDirs.has(dir)}
+                        disabled={createMutation.isPending}
+                        onChange={(event) => {
+                          const checked = event.currentTarget.checked;
+                          setPrismMountDirs((previous) => togglePrismSelection(previous, dir, checked));
+                        }}
+                      />
+                      <span>{dir}/</span>
+                    </label>
+                  ))}
+                </div>
               )}
             </div>
           )}

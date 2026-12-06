@@ -273,9 +273,11 @@ Existing mods inside the `mods` directory are left untouched; remote downloads a
 
 ### Import a Prism Launcher instance
 
-In **Create New Server**, choose **Import Prism Launcher ZIP** and select a native Prism export with its mods folder included. Review the bundled JARs, deselect client-only mods, and create a server with a new world name. The import copies the bundled JARs directly and mounts `config/`, `defaultconfigs/`, and `kubejs/` if present.
+In **Create New Server**, choose **Import Prism Launcher ZIP** and select a native Prism export with its mods folder included. Review the bundled JARs, deselect client-only mods, and choose the folders to copy and mount for the new server. The preview selects `config/`, `defaultconfigs/`, `kubejs/`, `tacz/`, and `limitless_vehicle/` when present. Select `customnpcs/` or `journeymap/server/` to bring over those settings.
 
-Prism import creates a fresh world for **Minecraft 1.20.1 with Forge**. The default image uses Forge **47.3.6**. The import preview warns when the instance requests a different Forge build. ZIP uploads are limited to 512 MiB and expire after 30 minutes if unused.
+Prism import creates a fresh world for **Minecraft 1.20.1 with Forge**. The default image uses Forge **47.3.6**. The import preview warns when the instance requests a different Forge build.
+
+ZIP uploads default to **2 GiB**. Set `MCRUN_PRISM_MAX_UPLOAD_MIB` to override the cap in MiB, such as `1024` for 1 GiB. Archives are checked against a separate 2 GiB expanded-size limit and 20,000-entry limit. Unused uploads expire after 30 minutes.
 
 ## Run the dashboard with Docker
 

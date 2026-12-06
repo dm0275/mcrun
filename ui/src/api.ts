@@ -13,6 +13,7 @@ export interface CreateServerPayload {
   curseForgeMods?: string[];
   prismImportId?: string;
   prismMods?: string[];
+  prismMountDirs?: string[];
   enableRcon?: boolean;
   rconPort?: string;
   rconPassword?: string;
@@ -59,6 +60,7 @@ export function createServer(payload: CreateServerPayload) {
     })),
     prismImportId: payload.prismImportId,
     prismMods: payload.prismMods,
+    prismMountDirs: payload.prismMountDirs,
     enableRcon: payload.enableRcon,
     rconPort: payload.rconPort,
     rconPassword: payload.rconPassword,
@@ -76,6 +78,7 @@ export interface PrismImport {
   imageForgeVersion?: string;
   mods: string[];
   mountDirs: string[];
+  defaultMountDirs?: string[];
 }
 
 export function uploadPrismZip(file: File) {

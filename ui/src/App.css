@@ -712,7 +712,7 @@ button.danger {
   color: #e2e8f0;
 }
 
-.prism-mods .checkbox-row {
+.prism-checklist .checkbox-row {
   flex-direction: row;
   justify-content: flex-start;
   overflow-wrap: anywhere;

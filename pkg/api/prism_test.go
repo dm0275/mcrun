@@ -18,6 +18,7 @@ import (
 func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("MCRUN_DIR", home)
+	t.Setenv("MCRUN_PRISM_MAX_UPLOAD_MIB", "")
 	t.Setenv("TMPDIR", t.TempDir())
 	t.Setenv("CURSEFORGE_API_KEY", "")
 	bin := t.TempDir()
@@ -34,14 +35,19 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 		return prismTestRequest(server, method, path, "application/json", []byte(body))
 	}
 	archive := makePrismTestZIP(t, map[string]string{
-		"Test Pack/mmc-pack.json":                   prismTestProfile("47.4.10"),
-		"Test Pack/minecraft/mods/a.jar":            "selected",
-		"Test Pack/minecraft/mods/b.jar":            "deselected",
-		"Test Pack/minecraft/mods/c.jar.disabled":   "disabled",
-		"Test Pack/minecraft/config/example.toml":   "config",
-		"Test Pack/minecraft/defaultconfigs/a.toml": "defaults",
-		"Test Pack/minecraft/kubejs/server/a.js":    "script",
-		"Test Pack/minecraft/saves/local/level.dat": "save",
+		"Test Pack/mmc-pack.json":                             prismTestProfile("47.4.10"),
+		"Test Pack/minecraft/mods/a.jar":                      "selected",
+		"Test Pack/minecraft/mods/b.jar":                      "deselected",
+		"Test Pack/minecraft/mods/c.jar.disabled":             "disabled",
+		"Test Pack/minecraft/config/example.toml":             "config",
+		"Test Pack/minecraft/defaultconfigs/a.toml":           "defaults",
+		"Test Pack/minecraft/kubejs/server/a.js":              "script",
+		"Test Pack/minecraft/tacz/test.zip":                   "pack",
+		"Test Pack/minecraft/limitless_vehicle/test.zip":      "vehicle",
+		"Test Pack/minecraft/customnpcs/pack.mcmeta":          "npc",
+		"Test Pack/minecraft/journeymap/server/global.config": "server settings",
+		"Test Pack/minecraft/journeymap/data/tile.png":        "client tile",
+		"Test Pack/minecraft/saves/local/level.dat":           "save",
 	})
 	preview := prismTestRequest(server, http.MethodPost, "/imports/prism", "application/zip", archive)
 	if preview.Code != http.StatusCreated {
@@ -52,6 +58,8 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 		Mods              []string
 		ForgeVersion      string
 		ImageForgeVersion string
+		MountDirs         []string
+		DefaultMountDirs  []string
 	}
 	if err := json.Unmarshal(preview.Body.Bytes(), &pack); err != nil || strings.Join(pack.Mods, ",") != "a.jar,b.jar" {
 		t.Fatalf("unexpected preview: %s", preview.Body)
@@ -59,22 +67,39 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	if pack.ForgeVersion != "47.4.10" || pack.ImageForgeVersion != "47.3.6" {
 		t.Fatalf("expected both Forge versions in preview: %s", preview.Body)
 	}
+	if strings.Join(pack.MountDirs, ",") != "config,customnpcs,defaultconfigs,journeymap/server,kubejs,limitless_vehicle,tacz" ||
+		strings.Join(pack.DefaultMountDirs, ",") != "config,defaultconfigs,kubejs,limitless_vehicle,tacz" {
+		t.Fatalf("unexpected folder choices: %s", preview.Body)
+	}
 
 	writePrismTestFile(t, filepath.Join(home, "existing", "world", "level.dat"), "existing world", 0o644)
-	create := func(world, selected string) *httptest.ResponseRecorder {
-		return post(http.MethodPost, "/servers", `{"worldName":"`+world+
-			`","prismImportId":"`+pack.ID+`","prismMods":`+selected+`}`)
+	create := func(world string, selectedMods, selectedFolders []string) *httptest.ResponseRecorder {
+		body, err := json.Marshal(CreateServerRequest{
+			WorldName:      world,
+			PrismImportID:  pack.ID,
+			PrismMods:      selectedMods,
+			PrismMountDirs: selectedFolders,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return post(http.MethodPost, "/servers", string(body))
 	}
-	if result := create("existing", `["a.jar"]`); result.Code != http.StatusConflict {
+	aJar := []string{"a.jar"}
+	if result := create("existing", aJar, nil); result.Code != http.StatusConflict {
 		t.Fatalf("overwriting existing server: %d %s", result.Code, result.Body)
 	}
-	if result := create("prism-test", `["missing.jar"]`); result.Code != http.StatusBadRequest {
+	if result := create("prism-test", []string{"missing.jar"}, nil); result.Code != http.StatusBadRequest {
 		t.Fatalf("unknown selection: %d %s", result.Code, result.Body)
 	}
-	if result := create("prism-test", `["a.jar"]`); result.Code != http.StatusCreated || !strings.Contains(result.Body.String(), "starting") {
+	if result := create("prism-test", aJar, []string{"journeymap"}); result.Code != http.StatusBadRequest {
+		t.Fatalf("unknown folder selection: %d %s", result.Code, result.Body)
+	}
+	folders := []string{"config", "defaultconfigs", "journeymap/server", "kubejs", "tacz"}
+	if result := create("prism-test", aJar, folders); result.Code != http.StatusCreated || !strings.Contains(result.Body.String(), "starting") {
 		t.Fatalf("create: %d %s", result.Code, result.Body)
 	}
-	if result := create("other", `["a.jar"]`); result.Code != http.StatusNotFound {
+	if result := create("other", aJar, nil); result.Code != http.StatusNotFound {
 		t.Fatalf("reused import: %d %s", result.Code, result.Body)
 	}
 	if result := post(http.MethodPost, "/servers", `{"worldName":"prism-test","type":"forge"}`); result.Code != http.StatusConflict {
@@ -83,17 +108,19 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 
 	root := filepath.Join(home, "prism-test")
 	for name, content := range map[string]string{
-		"mods/a.jar":            "selected",
-		"config/example.toml":   "config",
-		"defaultconfigs/a.toml": "defaults",
-		"kubejs/server/a.js":    "script",
+		"mods/a.jar":                      "selected",
+		"config/example.toml":             "config",
+		"defaultconfigs/a.toml":           "defaults",
+		"kubejs/server/a.js":              "script",
+		"tacz/test.zip":                   "pack",
+		"journeymap/server/global.config": "server settings",
 	} {
 		data, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil || string(data) != content {
 			t.Fatalf("%s: got %q, err %v", name, data, err)
 		}
 	}
-	for _, name := range []string{"mods/b.jar", "mods/c.jar.disabled", "saves", "world/level.dat"} {
+	for _, name := range []string{"mods/b.jar", "mods/c.jar.disabled", "saves", "world/level.dat", "limitless_vehicle", "customnpcs", "journeymap/data"} {
 		if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
 			t.Fatalf("unexpected imported file %s: %v", name, err)
 		}
@@ -102,6 +129,9 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	meta, err := minecraft.LoadServerMetadata(root)
 	if err != nil || len(meta.ImportedMods) != 1 || meta.ImportedMods[0] != "a.jar" || meta.PrismForgeVersion != "47.4.10" {
 		t.Fatalf("unexpected metadata: %+v, %v", meta, err)
+	}
+	if strings.Join(meta.MountDirs, ",") != strings.Join(folders, ",") {
+		t.Fatalf("unexpected mounts in metadata: %v", meta.MountDirs)
 	}
 	writePrismTestFile(t, filepath.Join(root, "mods", "manual.jar"), "manual", 0o644)
 	writePrismTestFile(t, filepath.Join(root, "mods", "managed.jar"), "managed", 0o644)
@@ -132,7 +162,7 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"forge-1.20.1", "/opt/minecraft/config", "/opt/minecraft/defaultconfigs", "/opt/minecraft/kubejs", "JAVA_MAX_MEM=6G"} {
+	for _, want := range []string{"forge-1.20.1", "/opt/minecraft/config", "/opt/minecraft/defaultconfigs", "/opt/minecraft/kubejs", "/opt/minecraft/journeymap/server", "/opt/minecraft/tacz", "JAVA_MAX_MEM=6G"} {
 		if !strings.Contains(string(compose), want) {
 			t.Fatalf("missing %s in regenerated Compose:\n%s", want, compose)
 		}
@@ -141,10 +171,58 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	if err != nil || !strings.Contains(string(calls), "docker-compose-prism-test.yaml up -d") {
 		t.Fatalf("Docker calls: %s (%v)", calls, err)
 	}
+
+	preview = prismTestRequest(server, http.MethodPost, "/imports/prism", "application/zip", archive)
+	if preview.Code != http.StatusCreated {
+		t.Fatalf("second preview: %d %s", preview.Code, preview.Body)
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &pack); err != nil {
+		t.Fatal(err)
+	}
+	if result := create("prism-no-folders", aJar, []string{}); result.Code != http.StatusCreated {
+		t.Fatalf("empty folder selection: %d %s", result.Code, result.Body)
+	}
+	noFolders := filepath.Join(home, "prism-no-folders")
+	for _, dir := range pack.DefaultMountDirs {
+		if _, err := os.Stat(filepath.Join(noFolders, dir)); !os.IsNotExist(err) {
+			t.Fatalf("default folder %s was copied despite an empty selection: %v", dir, err)
+		}
+	}
+}
+
+func TestPrismUploadLimit(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	server := NewServer("127.0.0.1", 0)
+	for _, test := range []struct {
+		name          string
+		limit         string
+		contentLength int64
+		body          []byte
+		status        int
+		message       string
+	}{
+		{"default limit", "", (2 << 30) + 1, nil, http.StatusRequestEntityTooLarge, "2048 MiB"},
+		{"configured limit", "1024", (1 << 30) + 1, nil, http.StatusRequestEntityTooLarge, "1024 MiB"},
+		{"streaming limit", "1", -1, make([]byte, (1<<20)+1), http.StatusRequestEntityTooLarge, "exceeds 1 MiB"},
+		{"invalid limit", "0", 0, nil, http.StatusInternalServerError, "MCRUN_PRISM_MAX_UPLOAD_MIB"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("MCRUN_PRISM_MAX_UPLOAD_MIB", test.limit)
+			req := httptest.NewRequest(http.MethodPost, "/imports/prism", bytes.NewReader(test.body))
+			req.Header.Set("Content-Type", "application/zip")
+			req.ContentLength = test.contentLength
+			result := httptest.NewRecorder()
+			server.httpServer.Handler.ServeHTTP(result, req)
+			if result.Code != test.status || !strings.Contains(result.Body.String(), test.message) {
+				t.Fatalf("upload: %d %s", result.Code, result.Body)
+			}
+		})
+	}
 }
 
 func TestPrismUploadRejectsInvalidArchives(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("MCRUN_PRISM_MAX_UPLOAD_MIB", "")
 	server := NewServer("127.0.0.1", 0)
 	profile := prismTestProfile("47.3.6")
 	for _, test := range []struct {

@@ -29,6 +29,7 @@ type CreateServerRequest struct {
 	CurseForgeAPIKey  string      `json:"curseForgeApiKey"`
 	PrismImportID     string      `json:"prismImportId"`
 	PrismMods         []string    `json:"prismMods"`
+	PrismMountDirs    []string    `json:"prismMountDirs"`
 	EnableRcon        *bool       `json:"enableRcon"`
 	RconPort          string      `json:"rconPort"`
 	RconPassword      string      `json:"rconPassword"`

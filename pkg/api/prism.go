@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,8 +21,8 @@ import (
 )
 
 const (
-	maxPrismUpload = 512 << 20
-	prismUploadTTL = 30 * time.Minute
+	defaultPrismUploadMiB = 2048
+	prismUploadTTL        = 30 * time.Minute
 )
 
 var prismWorldName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
@@ -75,6 +77,18 @@ func (uploads *prismUploads) remove(id string) {
 	}
 }
 
+func prismUploadLimitMiB() (int64, error) {
+	configured := strings.TrimSpace(os.Getenv("MCRUN_PRISM_MAX_UPLOAD_MIB"))
+	if configured == "" {
+		return defaultPrismUploadMiB, nil
+	}
+	mib, err := strconv.ParseInt(configured, 10, 64)
+	if err != nil || mib <= 0 || mib > math.MaxInt64/(1<<20) {
+		return 0, fmt.Errorf("MCRUN_PRISM_MAX_UPLOAD_MIB must be a positive whole number of MiB that fits in the upload size limit")
+	}
+	return mib, nil
+}
+
 func (s *Server) handlePrismUpload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -85,8 +99,15 @@ func (s *Server) handlePrismUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnsupportedMediaType, "expected an application/zip request body")
 		return
 	}
+	limitMiB, err := prismUploadLimitMiB()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	maxPrismUpload := limitMiB << 20
+	exceedsLimit := fmt.Sprintf("Prism ZIP exceeds %d MiB", limitMiB)
 	if r.ContentLength > maxPrismUpload {
-		writeError(w, http.StatusRequestEntityTooLarge, "Prism ZIP exceeds 512 MiB")
+		writeError(w, http.StatusRequestEntityTooLarge, exceedsLimit)
 		return
 	}
 	select {
@@ -120,7 +141,7 @@ func (s *Server) handlePrismUpload(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var limitErr *http.MaxBytesError
 		if errors.As(err, &limitErr) {
-			writeError(w, http.StatusRequestEntityTooLarge, "Prism ZIP exceeds 512 MiB")
+			writeError(w, http.StatusRequestEntityTooLarge, exceedsLimit)
 			return
 		}
 		s.logger.Printf("failed to write Prism upload: %v", err)
@@ -207,6 +228,11 @@ func (s *Server) createPrismServer(w http.ResponseWriter, req CreateServerReques
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	selectedMountDirs, err := pack.SelectedMountDirs(req.PrismMountDirs)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	cfg.ServerType = "forge"
 	cfg.Version = tag
 	cfg.Image = defaults.Image
@@ -216,7 +242,7 @@ func (s *Server) createPrismServer(w http.ResponseWriter, req CreateServerReques
 	}
 	cfg.PrismForgeVersion = pack.ForgeVersion
 	cfg.ImportedMods = selectedMods
-	cfg.MountDirs = pack.MountDirs
+	cfg.MountDirs = selectedMountDirs
 	if !s.checkServerPorts(w, cfg) {
 		return
 	}
@@ -252,7 +278,7 @@ func (s *Server) createPrismServer(w http.ResponseWriter, req CreateServerReques
 		return
 	}
 	defer os.RemoveAll(staging)
-	if err := pack.Extract(staging, selectedMods); err != nil {
+	if err := pack.Extract(staging, selectedMods, selectedMountDirs...); err != nil {
 		s.logger.Printf("failed to extract Prism ZIP: %v", err)
 		writeError(w, http.StatusBadRequest, "failed to extract Prism ZIP")
 		return

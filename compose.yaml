@@ -7,6 +7,7 @@ services:
     environment:
       MCRUN_DIR: ${MCRUN_DIR:-${HOME}/.mcrun}
       MCRUN_RCON_HOST: ${MCRUN_RCON_HOST:-host.docker.internal}
+      MCRUN_PRISM_MAX_UPLOAD_MIB: ${MCRUN_PRISM_MAX_UPLOAD_MIB:-2048}
       CURSEFORGE_API_KEY: ${CURSEFORGE_API_KEY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
