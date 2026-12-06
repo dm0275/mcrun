@@ -275,7 +275,23 @@ In **Create New Server**, choose **Import Prism Launcher ZIP** and select a nati
 
 Prism import creates a fresh world for **Minecraft 1.20.1 with Forge**. The default image uses Forge **47.3.6**. The import preview warns when the instance requests a different Forge build. ZIP uploads are limited to 512 MiB and expire after 30 minutes if unused.
 
-## Web UI (React)
+## Run the dashboard with Docker
+
+From the repo root, build and start the dashboard and API together:
+
+```bash
+docker compose up -d --build
+```
+
+Open `http://localhost:8080`. The service publishes the dashboard on loopback and manages Minecraft containers through the host's Docker socket. Only give trusted users access to this dashboard.
+
+- Set `MCRUN_DIR` to an absolute host path to use a data directory other than `~/.mcrun`. Compose mounts it at the same path inside the dashboard container so Minecraft containers can open the generated world and mod mounts.
+- Set `MCRUN_WEB_PORT` to change the dashboard port. Set `MCRUN_DOCKER_SOCKET` if your Docker daemon uses a different local Unix socket.
+- The RCON console reaches published Minecraft ports through `host.docker.internal`. Set `MCRUN_RCON_HOST` if your Docker host uses a different address.
+
+Stop the dashboard and API with `docker compose down`. Manage Minecraft containers through the dashboard or the `mcrun` CLI.
+
+## Web UI (development)
 
 A starter React + Vite frontend lives in `ui/`. It proxies API requests to the Go server and provides forms to create, stop, or delete servers.
 

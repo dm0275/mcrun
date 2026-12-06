@@ -1,0 +1,11 @@
+.git
+.gradle
+.gocache
+.local
+.mcrun
+.aws
+build
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.env*

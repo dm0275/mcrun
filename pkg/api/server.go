@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -21,6 +22,7 @@ import (
 // Server exposes an HTTP API for provisioning Minecraft servers via mcrun.
 type Server struct {
 	addr        string
+	rconHost    string
 	httpServer  *http.Server
 	logger      *log.Logger
 	provisionMu sync.Mutex
@@ -39,11 +41,36 @@ type UpdateServerRequest struct {
 
 // NewServer returns a configured API server listening on host:port.
 func NewServer(host string, port int) *Server {
+	return newServer(host, port, nil)
+}
+
+// NewServerWithUI serves a built dashboard when uiDir is set.
+func NewServerWithUI(host string, port int, uiDir string) (*Server, error) {
+	if uiDir == "" {
+		return NewServer(host, port), nil
+	}
+	ui := os.DirFS(uiDir)
+	index, err := fs.Stat(ui, "index.html")
+	if err != nil {
+		return nil, fmt.Errorf("load dashboard from %q: %w", uiDir, err)
+	}
+	if !index.Mode().IsRegular() {
+		return nil, fmt.Errorf("dashboard index in %q must be a regular file", uiDir)
+	}
+	return newServer(host, port, ui), nil
+}
+
+func newServer(host string, port int, ui fs.FS) *Server {
 	addr := fmt.Sprintf("%s:%d", host, port)
+	rconHost := strings.TrimSpace(os.Getenv("MCRUN_RCON_HOST"))
+	if rconHost == "" {
+		rconHost = "127.0.0.1"
+	}
 	s := &Server{
-		addr:   addr,
-		logger: log.New(os.Stdout, "[api] ", log.LstdFlags),
-		prism:  newPrismUploads(),
+		addr:     addr,
+		rconHost: rconHost,
+		logger:   log.New(os.Stdout, "[api] ", log.LstdFlags),
+		prism:    newPrismUploads(),
 	}
 
 	mux := http.NewServeMux()
@@ -53,9 +80,24 @@ func NewServer(host string, port int) *Server {
 	mux.HandleFunc("/imports/prism", s.handlePrismUpload)
 	mux.HandleFunc("/imports/prism/", s.handlePrismDiscard)
 
+	var handler http.Handler = mux
+	if ui != nil {
+		web := http.NewServeMux()
+		web.Handle("/api/", http.StripPrefix("/api", mux))
+		static := http.FileServer(http.FS(ui))
+		web.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if _, pattern := mux.Handler(r); pattern != "" {
+				mux.ServeHTTP(w, r)
+				return
+			}
+			static.ServeHTTP(w, r)
+		})
+		handler = web
+	}
+
 	s.httpServer = &http.Server{
 		Addr:    addr,
-		Handler: s.logRequests(mux),
+		Handler: s.logRequests(handler),
 	}
 
 	return s
@@ -69,12 +111,19 @@ func (s *Server) Addr() string {
 // Start begins serving requests. If the provided context is cancelled the server
 // attempts a graceful shutdown.
 func (s *Server) Start(ctx context.Context) error {
+	serveDone := make(chan struct{})
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		if ctx == nil {
 			return
 		}
 
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+		case <-serveDone:
+			return
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := s.httpServer.Shutdown(shutdownCtx); err != nil {
@@ -84,6 +133,8 @@ func (s *Server) Start(ctx context.Context) error {
 
 	s.logger.Printf("HTTP API listening on %s", s.addr)
 	err := s.httpServer.ListenAndServe()
+	close(serveDone)
+	<-shutdownDone
 	if errors.Is(err, http.ErrServerClosed) || err == nil {
 		return nil
 	}
@@ -566,7 +617,7 @@ func (s *Server) handleRconCommand(w http.ResponseWriter, r *http.Request, world
 		rconPassword = "minecraft"
 	}
 
-	resp, err := minecraft.SendRconCommand("127.0.0.1", rconPort, rconPassword, payload.Command)
+	resp, err := minecraft.SendRconCommand(s.rconHost, rconPort, rconPassword, payload.Command)
 	if err != nil {
 		s.logger.Printf("rcon command failed: %v", err)
 		writeError(w, http.StatusBadGateway, err.Error())
