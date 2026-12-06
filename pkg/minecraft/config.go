@@ -26,6 +26,8 @@ type MinecraftConfig struct {
 	ServerConfigFile  string
 	LocalServerConfig bool
 	MountDirs         []string
+	PrismForgeVersion string
+	ImportedMods      []string
 	Mods              []mods.Spec
 	ExistingMods      []mods.Spec
 	CurseForgeAPIKey  string

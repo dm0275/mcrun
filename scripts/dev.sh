@@ -15,14 +15,16 @@ API_PID=""
 UI_PID=""
 
 cleanup() {
-  local exit_code=$?
+  trap '' INT TERM
 
-  if [[ -n "${API_PID}" ]] && kill -0 "${API_PID}" 2>/dev/null; then
-    kill -TERM "${API_PID}" 2>/dev/null || true
+  # Each job leads its own process group, including the binaries spawned by
+  # go run and npm. Stop the group even if its launcher has already exited.
+  if [[ -n "${API_PID}" ]]; then
+    kill -TERM -- "-${API_PID}" 2>/dev/null || true
   fi
 
-  if [[ -n "${UI_PID}" ]] && kill -0 "${UI_PID}" 2>/dev/null; then
-    kill -TERM "${UI_PID}" 2>/dev/null || true
+  if [[ -n "${UI_PID}" ]]; then
+    kill -TERM -- "-${UI_PID}" 2>/dev/null || true
   fi
 
   if [[ -n "${API_PID}" ]]; then
@@ -32,12 +34,13 @@ cleanup() {
   if [[ -n "${UI_PID}" ]]; then
     wait "${UI_PID}" 2>/dev/null || true
   fi
-
-  exit "${exit_code}"
 }
 
-trap cleanup INT TERM EXIT
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
+set -m
 echo "Starting API on http://${API_HOST}:${API_PORT}"
 go run . api --host "${API_HOST}" --port "${API_PORT}" &
 API_PID=$!
@@ -45,22 +48,22 @@ API_PID=$!
 echo "Starting UI on http://127.0.0.1:5173"
 (
   cd ui
-  npm run dev
+  if [[ ! -x node_modules/.bin/vite ]]; then
+    npm ci
+  fi
+  exec npm run dev
 ) &
 UI_PID=$!
+set +m
 
-# Keep this parent process alive while both children are running.
-# If either process exits unexpectedly, stop the other one.
-while true; do
-  if ! kill -0 "${API_PID}" 2>/dev/null; then
-    echo "API process exited; shutting down UI"
-    break
-  fi
-
-  if ! kill -0 "${UI_PID}" 2>/dev/null; then
-    echo "UI process exited; shutting down API"
-    break
-  fi
-
+while kill -0 "${API_PID}" 2>/dev/null && kill -0 "${UI_PID}" 2>/dev/null; do
   sleep 1
 done
+
+if ! kill -0 "${API_PID}" 2>/dev/null; then
+  echo "API process exited; shutting down UI"
+  wait "${API_PID}"
+else
+  echo "UI process exited; shutting down API"
+  wait "${UI_PID}"
+fi

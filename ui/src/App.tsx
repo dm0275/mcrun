@@ -5,6 +5,7 @@ import JSZip from 'jszip';
 import {
   createServer,
   deleteServer,
+  discardPrismImport,
   listServers,
   ModSpec,
   ServerInfo,
@@ -14,6 +15,7 @@ import {
   startServer,
   stopServer,
   sendRconCommand,
+  uploadPrismZip,
 } from './api';
 import './App.css';
 
@@ -34,7 +36,7 @@ interface UpdateServerInput {
   worldName: string;
   maxMemory?: string;
   minMemory?: string;
-  mods: ModInput[];
+  mods?: ModInput[];
   enableRcon?: boolean;
   rconPort?: string;
   rconPassword?: string;
@@ -83,18 +85,32 @@ export default function App() {
   const [rconPortError, setRconPortError] = useState<string | null>(null);
   const [manifestError, setManifestError] = useState<string | null>(null);
   const [selectedServer, setSelectedServer] = useState<ServerInfo | null>(null);
+  const [prismMods, setPrismMods] = useState<Set<string>>(new Set());
+  const prismUpload = useMutation({
+    mutationFn: uploadPrismZip,
+    onSuccess: (preview, file) => {
+      setPrismMods(new Set(preview.mods));
+      setCreateForm((prev) => ({
+        ...prev,
+        worldName: prev.worldName || slugifyWorldName(file.name.replace(/\.zip$/i, '')),
+      }));
+    },
+  });
+  const prism = prismUpload.data;
 
   const createMutation = useMutation({
     mutationFn: () =>
       createServer({
         worldName: createForm.worldName.trim(),
-        type: createForm.type,
-        version: createForm.version.trim() || undefined,
+        type: prism ? 'forge' : createForm.type,
+        version: prism ? `forge-${prism.minecraftVersion}` : createForm.version.trim() || undefined,
         maxMemory: createForm.maxMemory.trim() || undefined,
         minMemory: createForm.maxMemory.trim() || undefined,
         port: createForm.port.trim() || undefined,
         seed: createForm.seed.trim() || undefined,
         curseForgeMods: parseModsInput(createForm.mods),
+        prismImportId: prism?.id,
+        prismMods: prism ? Array.from(prismMods) : undefined,
         enableRcon: createForm.enableRcon,
         rconPort: createForm.rconPort.trim() || undefined,
         rconPassword: createForm.rconPassword.trim() || undefined,
@@ -132,7 +148,7 @@ export default function App() {
         worldName: payload.worldName,
         maxMemory: payload.maxMemory,
         minMemory: payload.minMemory ?? payload.maxMemory,
-        curseForgeMods: payload.mods.map(formatModInput),
+        curseForgeMods: payload.mods?.map(formatModInput),
         enableRcon: payload.enableRcon,
         rconPort: payload.rconPort,
         rconPassword: payload.rconPassword,
@@ -199,7 +215,7 @@ export default function App() {
     event.preventDefault();
     setPortError(null);
     setRconPortError(null);
-    if (!createForm.worldName.trim()) {
+    if (!createForm.worldName.trim() || prismUpload.isPending) {
       return;
     }
     const desiredPort = createForm.port.trim() || '25565';
@@ -219,7 +235,11 @@ export default function App() {
       }
     }
     createMutation.mutate(undefined, {
-      onSuccess: () => setCreateForm(initialCreateState),
+      onSuccess: () => {
+        setCreateForm(initialCreateState);
+        prismUpload.reset();
+        setPrismMods(new Set());
+      },
     });
   };
 
@@ -246,6 +266,7 @@ export default function App() {
             <input
               type="file"
               accept="application/json,.json,application/zip,.zip"
+              disabled={prismUpload.isPending || Boolean(prism) || createMutation.isPending}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (!file) {
@@ -261,6 +282,82 @@ export default function App() {
           {manifestError && <p className="error">{manifestError}</p>}
 
           <label>
+            Import Prism Launcher ZIP
+            <input
+              type="file"
+              accept=".zip,application/zip"
+              disabled={prismUpload.isPending || Boolean(prism) || createMutation.isPending}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) {
+                  setManifestError(null);
+                  prismUpload.mutate(file);
+                }
+              }}
+            />
+            <small className="helper-text">Choose a native Prism export with its mods folder included.</small>
+          </label>
+          {prismUpload.isPending && <p className="muted" role="status">Uploading and inspecting Prism ZIP…</p>}
+          {prismUpload.isError && <p className="error" role="alert">{prismUpload.error.message}</p>}
+          {prism && (
+            <div className="mod-list-card">
+              <div className="mod-list-header">
+                <div>
+                  <p className="mod-list-title">Minecraft {prism.minecraftVersion} · Forge {prism.forgeVersion}</p>
+                  <p className="muted">{prismMods.size} of {prism.mods.length} bundled mods selected</p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={createMutation.isPending}
+                  onClick={() => {
+                    void discardPrismImport(prism.id).catch(() => {});
+                    prismUpload.reset();
+                    setPrismMods(new Set());
+                    createMutation.reset();
+                  }}
+                >
+                  Remove ZIP
+                </button>
+              </div>
+              {prism.imageForgeVersion && prism.imageForgeVersion !== prism.forgeVersion && (
+                <p className="info" role="status">
+                  The server image uses Forge {prism.imageForgeVersion}. Mods that require Forge {prism.forgeVersion} may fail to load.
+                </p>
+              )}
+              <p className="muted">Deselect any mods that are only needed on the Minecraft client.</p>
+              <div className="mod-list prism-mods" aria-label="Bundled mods">
+                {prism.mods.map((mod) => (
+                  <label className="checkbox-row" key={mod}>
+                    <input
+                      type="checkbox"
+                      checked={prismMods.has(mod)}
+                      disabled={createMutation.isPending}
+                      onChange={(event) => {
+                        const checked = event.currentTarget.checked;
+                        setPrismMods((previous) => {
+                          const selected = new Set(previous);
+                          if (checked) {
+                            selected.add(mod);
+                          } else {
+                            selected.delete(mod);
+                          }
+                          return selected;
+                        });
+                      }}
+                    />
+                    <span>{mod}</span>
+                  </label>
+                ))}
+              </div>
+              {prism.mountDirs.length > 0 && (
+                <p className="muted">Included folders · {prism.mountDirs.join(', ')}</p>
+              )}
+            </div>
+          )}
+
+          <label>
             World name
             <input
               type="text"
@@ -274,7 +371,8 @@ export default function App() {
           <label>
             Server type
             <select
-              value={createForm.type}
+              value={prism ? 'forge' : createForm.type}
+              disabled={Boolean(prism)}
               onChange={(e) =>
                 setCreateForm({ ...createForm, type: e.target.value as ServerType })
               }
@@ -289,7 +387,8 @@ export default function App() {
             Version (optional)
             <input
               type="text"
-              value={createForm.version}
+              value={prism ? `forge-${prism.minecraftVersion}` : createForm.version}
+              readOnly={Boolean(prism)}
               onChange={(e) => setCreateForm({ ...createForm, version: e.target.value })}
               placeholder="forge-1.20.1"
             />
@@ -381,7 +480,7 @@ export default function App() {
             />
           </label>
 
-          <button type="submit" className="btn-primary" disabled={createMutation.isPending}>
+          <button type="submit" className="btn-primary" disabled={createMutation.isPending || prismUpload.isPending}>
             {createMutation.isPending ? (
               <>
                 <span className="spinner-small"></span>
@@ -398,7 +497,8 @@ export default function App() {
           {createMutation.isError && (
             <p className="error">{createMutation.error.message}</p>
           )}
-          {createMutation.isSuccess && (
+          {createMutation.data?.warning && <p className="error" role="status">{createMutation.data.warning}</p>}
+          {createMutation.isSuccess && !createMutation.data.warning && (
             <p className="success">
               Server {createMutation.data.worldName} is {createMutation.data.status}
             </p>
@@ -593,7 +693,7 @@ function ServerRow({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteInitiated, setDeleteInitiated] = useState(false);
   const [editForm, setEditForm] = useState<EditFormState>(() => buildEditFormState(meta));
-  const modsDisplay = formatMods(meta?.mods);
+  const modsDisplay = formatMods(meta?.mods, meta?.importedMods);
 
   const statusClass = server.status === 'running' ? 'status-running' : server.status === 'stopped' ? 'status-stopped' : 'status-unknown';
   const typeClass = meta?.type ? `type-badge type-${meta.type}` : 'type-badge';
@@ -697,6 +797,8 @@ function ServerRow({
     event.preventDefault();
     const normalizedMax = editForm.maxMemory.trim();
     const modsList = editForm.mods;
+    const modsChanged = modsList.map(formatModInput).join(',') !==
+      modsFromMetadata(meta?.mods).map(formatModInput).join(',');
 
     // Reset pendingRestart at the start to ensure clean state for each update
     setPendingRestart(false);
@@ -707,7 +809,7 @@ function ServerRow({
           worldName: server.worldName,
           maxMemory: normalizedMax || undefined,
           minMemory: normalizedMax || undefined,
-          mods: modsList,
+          mods: modsChanged ? modsList : undefined,
           enableRcon: editForm.enableRcon,
           rconPort: editForm.enableRcon ? editForm.rconPort.trim() || undefined : undefined,
           rconPassword: editForm.enableRcon ? editForm.rconPassword.trim() || undefined : undefined,
@@ -1198,7 +1300,7 @@ function slugifyWorldName(name: string): string {
 function ServerDetailModal({ server, onClose }: { server: ServerInfo; onClose: () => void }) {
   const meta = server.metadata;
   const statusClass = server.status === 'running' ? 'status-running' : server.status === 'stopped' ? 'status-stopped' : 'status-unknown';
-  const modsDisplay = formatMods(meta?.mods);
+  const modsDisplay = formatMods(meta?.mods, meta?.importedMods);
   const [command, setCommand] = useState('');
   const [lastResponse, setLastResponse] = useState<string | null>(null);
 
@@ -1235,6 +1337,7 @@ function ServerDetailModal({ server, onClose }: { server: ServerInfo; onClose: (
         <div className="detail-card">
           <p className="muted">Version</p>
           <p className="detail-value">{meta?.version ?? '—'}</p>
+          {meta?.prismForgeVersion && <p className="muted">Prism pack requests Forge {meta.prismForgeVersion}</p>}
         </div>
         <div className="detail-card">
           <p className="muted">Port</p>
@@ -1319,12 +1422,15 @@ function ServerDetailModal({ server, onClose }: { server: ServerInfo; onClose: (
 }
 
 const MOD_DISPLAY_LIMIT = 6;
-function formatMods(mods?: ModSpec[]) {
-  if (!mods || mods.length === 0) {
+function formatMods(mods: ModSpec[] = [], importedMods: string[] = []) {
+  const names = [
+    ...importedMods,
+    ...mods.map((mod) => mod.name || (mod.curseforge?.projectId ? `#${mod.curseforge.projectId}` : 'mod')),
+  ];
+  if (names.length === 0) {
     return { display: '—', title: '' };
   }
 
-  const names = mods.map((m) => m.name || (m.curseforge?.projectId ? `#${m.curseforge.projectId}` : 'mod'));
   const title = names.join(', ');
   const visible = names.slice(0, MOD_DISPLAY_LIMIT);
   const remaining = names.length - visible.length;

@@ -29,6 +29,7 @@ type Spec struct {
 	Name        string          `json:"name,omitempty"`
 	URL         string          `json:"url,omitempty"`
 	DownloadURL string          `json:"downloadUrl,omitempty"`
+	FileName    string          `json:"fileName,omitempty"`
 	Hash        string          `json:"hash,omitempty"`
 	CurseForge  *CurseForgeSpec `json:"curseforge,omitempty"`
 }

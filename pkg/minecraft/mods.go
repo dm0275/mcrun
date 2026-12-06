@@ -118,6 +118,7 @@ func SyncMods(mcconfig *MinecraftConfig) error {
 			if err != nil {
 				return err
 			}
+			spec.FileName = filepath.Base(destPath)
 
 			if cached {
 				log.Printf("Using cached CurseForge mod %s (source %s)", destPath, cachePath)

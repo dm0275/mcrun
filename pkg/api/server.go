@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dm0275/mcrun/pkg/minecraft"
@@ -19,9 +20,11 @@ import (
 
 // Server exposes an HTTP API for provisioning Minecraft servers via mcrun.
 type Server struct {
-	addr       string
-	httpServer *http.Server
-	logger     *log.Logger
+	addr        string
+	httpServer  *http.Server
+	logger      *log.Logger
+	provisionMu sync.Mutex
+	prism       prismUploads
 }
 
 type UpdateServerRequest struct {
@@ -40,12 +43,15 @@ func NewServer(host string, port int) *Server {
 	s := &Server{
 		addr:   addr,
 		logger: log.New(os.Stdout, "[api] ", log.LstdFlags),
+		prism:  newPrismUploads(),
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.handleHealth)
 	mux.HandleFunc("/servers", s.handleServers)
 	mux.HandleFunc("/servers/", s.handleServerByName)
+	mux.HandleFunc("/imports/prism", s.handlePrismUpload)
+	mux.HandleFunc("/imports/prism/", s.handlePrismDiscard)
 
 	s.httpServer = &http.Server{
 		Addr:    addr,
@@ -184,61 +190,82 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.provisionMu.Lock()
+	defer s.provisionMu.Unlock()
+	if req.PrismImportID != "" {
+		s.createPrismServer(w, req, config)
+		return
+	}
+	if home, err := minecraft.McRunHomeDir(); err == nil {
+		meta, err := minecraft.LoadServerMetadata(filepath.Join(home, config.WorldName))
+		if err == nil && meta.PrismForgeVersion != "" {
+			writeError(w, http.StatusConflict, "a Prism server with that name already exists; use Start or Edit to manage it")
+			return
+		}
+	}
+	if !s.checkServerPorts(w, config) || !s.prepareServer(w, config) {
+		return
+	}
+	if err := minecraft.StartServer(config); err != nil {
+		s.logger.Printf("failed to start server: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to start minecraft server")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{
+		"worldName": config.WorldName,
+		"status":    "starting",
+		"type":      req.TypeOrDefault(),
+	})
+}
+
+func (s *Server) checkServerPorts(w http.ResponseWriter, config *minecraft.MinecraftConfig) bool {
 	if err := minecraft.EnsurePortAvailable(config.Port, config.WorldName); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return false
 	}
 
 	if config.EnableRcon && strings.TrimSpace(config.RconPort) != "" {
 		if err := minecraft.EnsurePortAvailable(config.RconPort, config.WorldName); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
-			return
+			return false
 		}
 	}
+	return true
+}
 
+func (s *Server) prepareServer(w http.ResponseWriter, config *minecraft.MinecraftConfig) bool {
 	if err := minecraft.SetupDirectories(config); err != nil {
 		s.logger.Printf("failed to setup directories: %v", err)
 		writeError(w, http.StatusInternalServerError, "failed to prepare server directories")
-		return
+		return false
 	}
 
 	if config.LocalServerConfig {
 		if err := minecraft.GenerateServerConfig(config.ServerConfigFile); err != nil {
 			s.logger.Printf("failed to create server.properties: %v", err)
 			writeError(w, http.StatusInternalServerError, "failed to generate server configuration")
-			return
+			return false
 		}
 	}
 
-	if err := minecraft.SyncMods(config); err != nil {
+	if err := syncServerMods(config); err != nil {
 		s.logger.Printf("failed to sync mods: %v", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+		return false
 	}
 
 	if err := minecraft.SaveServerMetadata(config); err != nil {
 		s.logger.Printf("failed to save metadata: %v", err)
 		writeError(w, http.StatusInternalServerError, "failed to persist server metadata")
-		return
+		return false
 	}
 
 	if err := minecraft.GenerateComposeFile(config); err != nil {
 		s.logger.Printf("failed to create compose file: %v", err)
 		writeError(w, http.StatusInternalServerError, "failed to generate docker compose file")
-		return
+		return false
 	}
-
-	if err := minecraft.StartServer(config); err != nil {
-		s.logger.Printf("failed to start server: %v", err)
-		writeError(w, http.StatusInternalServerError, "failed to start minecraft server")
-		return
-	}
-
-	writeJSON(w, http.StatusCreated, map[string]string{
-		"worldName": config.WorldName,
-		"status":    "starting",
-		"type":      req.TypeOrDefault(),
-	})
+	return true
 }
 
 func (s *Server) handleListServers(w http.ResponseWriter, r *http.Request) {
@@ -281,6 +308,9 @@ func (s *Server) handleStopServer(w http.ResponseWriter, r *http.Request, worldN
 }
 
 func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request, worldName string) {
+	s.provisionMu.Lock()
+	defer s.provisionMu.Unlock()
+
 	defer r.Body.Close()
 
 	if err := minecraft.StartServerFromCompose(worldName); err != nil {
@@ -300,6 +330,9 @@ func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request, world
 }
 
 func (s *Server) handleDeleteServer(w http.ResponseWriter, r *http.Request, worldName string) {
+	s.provisionMu.Lock()
+	defer s.provisionMu.Unlock()
+
 	defer r.Body.Close()
 
 	cfg := minecraft.NewMinecraftConfig()
@@ -342,6 +375,9 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 		return
 	}
 
+	s.provisionMu.Lock()
+	defer s.provisionMu.Unlock()
+
 	mcRunDir, err := minecraft.McRunHomeDir()
 	if err != nil {
 		s.logger.Printf("failed to resolve mcrun home: %v", err)
@@ -371,6 +407,9 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	cfg.Version = meta.Version
 	cfg.Image = meta.Image
 	cfg.Port = meta.Port
+	cfg.MountDirs = meta.MountDirs
+	cfg.PrismForgeVersion = meta.PrismForgeVersion
+	cfg.ImportedMods = meta.ImportedMods
 	cfg.Mods = meta.Mods
 	cfg.ExistingMods = meta.Mods
 	cfg.EnableRcon = meta.EnableRcon
@@ -426,15 +465,17 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 			cfg.Mods = append(cfg.Mods, modSpec)
 		}
 
-		if err := os.RemoveAll(cfg.ModsDir); err != nil {
-			s.logger.Printf("failed to reset mods directory: %v", err)
-			writeError(w, http.StatusInternalServerError, "failed to reset mods directory")
-			return
-		}
-		if err := os.MkdirAll(cfg.ModsDir, 0o755); err != nil {
-			s.logger.Printf("failed to recreate mods directory: %v", err)
-			writeError(w, http.StatusInternalServerError, "failed to prepare mods directory")
-			return
+		if cfg.PrismForgeVersion == "" {
+			if err := os.RemoveAll(cfg.ModsDir); err != nil {
+				s.logger.Printf("failed to reset mods directory: %v", err)
+				writeError(w, http.StatusInternalServerError, "failed to reset mods directory")
+				return
+			}
+			if err := os.MkdirAll(cfg.ModsDir, 0o755); err != nil {
+				s.logger.Printf("failed to recreate mods directory: %v", err)
+				writeError(w, http.StatusInternalServerError, "failed to prepare mods directory")
+				return
+			}
 		}
 	}
 
@@ -443,7 +484,7 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	}
 
 	if req.Mods != nil {
-		if err := minecraft.SyncMods(cfg); err != nil {
+		if err := syncServerMods(cfg); err != nil {
 			s.logger.Printf("failed to sync mods: %v", err)
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -472,6 +513,13 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 		"status":    "updated",
 		"metadata":  updatedMeta,
 	})
+}
+
+func syncServerMods(config *minecraft.MinecraftConfig) error {
+	if config.PrismForgeVersion != "" {
+		return minecraft.SyncPrismManagedMods(config)
+	}
+	return minecraft.SyncMods(config)
 }
 
 func (s *Server) handleRconCommand(w http.ResponseWriter, r *http.Request, worldName string) {

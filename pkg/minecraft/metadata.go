@@ -14,19 +14,22 @@ const metadataFileName = "metadata.json"
 
 // ServerMetadata stores basic information about a provisioned server.
 type ServerMetadata struct {
-	WorldName    string      `json:"worldName"`
-	Type         string      `json:"type"`
-	Version      string      `json:"version"`
-	Image        string      `json:"image"`
-	Port         string      `json:"port"`
-	MaxMemory    string      `json:"maxMemory,omitempty"`
-	MinMemory    string      `json:"minMemory,omitempty"`
-	Mods         []mods.Spec `json:"mods,omitempty"`
-	EnableRcon   bool        `json:"enableRcon,omitempty"`
-	RconPort     string      `json:"rconPort,omitempty"`
-	RconPassword string      `json:"rconPassword,omitempty"`
-	CreatedAt    time.Time   `json:"createdAt"`
-	UpdatedAt    time.Time   `json:"updatedAt"`
+	WorldName         string      `json:"worldName"`
+	Type              string      `json:"type"`
+	Version           string      `json:"version"`
+	Image             string      `json:"image"`
+	Port              string      `json:"port"`
+	MaxMemory         string      `json:"maxMemory,omitempty"`
+	MinMemory         string      `json:"minMemory,omitempty"`
+	MountDirs         []string    `json:"mountDirs,omitempty"`
+	PrismForgeVersion string      `json:"prismForgeVersion,omitempty"`
+	ImportedMods      []string    `json:"importedMods,omitempty"`
+	Mods              []mods.Spec `json:"mods,omitempty"`
+	EnableRcon        bool        `json:"enableRcon,omitempty"`
+	RconPort          string      `json:"rconPort,omitempty"`
+	RconPassword      string      `json:"rconPassword,omitempty"`
+	CreatedAt         time.Time   `json:"createdAt"`
+	UpdatedAt         time.Time   `json:"updatedAt"`
 }
 
 // SaveServerMetadata writes metadata for the provided configuration, preserving the
@@ -38,17 +41,20 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 
 	metaPath := filepath.Join(cfg.RootDir, metadataFileName)
 	meta := &ServerMetadata{
-		WorldName:  cfg.WorldName,
-		Type:       cfg.ServerType,
-		Version:    cfg.Version,
-		Image:      cfg.Image,
-		Port:       cfg.Port,
-		MaxMemory:  cfg.MaxMemory,
-		MinMemory:  cfg.MinMemory,
-		Mods:       cfg.Mods,
-		EnableRcon: cfg.EnableRcon,
-		CreatedAt:  time.Now().UTC(),
-		UpdatedAt:  time.Now().UTC(),
+		WorldName:         cfg.WorldName,
+		Type:              cfg.ServerType,
+		Version:           cfg.Version,
+		Image:             cfg.Image,
+		Port:              cfg.Port,
+		MaxMemory:         cfg.MaxMemory,
+		MinMemory:         cfg.MinMemory,
+		MountDirs:         cfg.MountDirs,
+		PrismForgeVersion: cfg.PrismForgeVersion,
+		ImportedMods:      cfg.ImportedMods,
+		Mods:              cfg.Mods,
+		EnableRcon:        cfg.EnableRcon,
+		CreatedAt:         time.Now().UTC(),
+		UpdatedAt:         time.Now().UTC(),
 	}
 
 	if cfg.EnableRcon {

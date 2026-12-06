@@ -2,6 +2,8 @@ module github.com/dm0275/mcrun
 
 go 1.21.10
 
+toolchain go1.27.4
+
 require github.com/spf13/cobra v1.8.1
 
 require (

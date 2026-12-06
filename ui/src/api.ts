@@ -11,6 +11,8 @@ export interface CreateServerPayload {
   port?: string;
   seed?: string;
   curseForgeMods?: string[];
+  prismImportId?: string;
+  prismMods?: string[];
   enableRcon?: boolean;
   rconPort?: string;
   rconPassword?: string;
@@ -20,7 +22,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
       'Content-Type': 'application/json',
-      ...(init?.headers || {}),
     },
     ...init,
   });
@@ -56,14 +57,37 @@ export function createServer(payload: CreateServerPayload) {
       source: 'curseforge',
       curseforge: parseModSpecifier(specifier),
     })),
+    prismImportId: payload.prismImportId,
+    prismMods: payload.prismMods,
     enableRcon: payload.enableRcon,
     rconPort: payload.rconPort,
     rconPassword: payload.rconPassword,
   };
-  return request<{ status: string; worldName: string }>(`/servers`, {
+  return request<{ status: string; worldName: string; warning?: string }>(`/servers`, {
     method: 'POST',
     body: JSON.stringify(body),
   });
+}
+
+export interface PrismImport {
+  id: string;
+  minecraftVersion: string;
+  forgeVersion: string;
+  imageForgeVersion?: string;
+  mods: string[];
+  mountDirs: string[];
+}
+
+export function uploadPrismZip(file: File) {
+  return request<PrismImport>('/imports/prism', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip' },
+    body: file,
+  });
+}
+
+export function discardPrismImport(id: string) {
+  return request<void>(`/imports/prism/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 export interface ServerInfo {
@@ -83,6 +107,8 @@ export interface ServerMetadata {
   maxMemory?: string;
   minMemory?: string;
   mods?: ModSpec[];
+  importedMods?: string[];
+  prismForgeVersion?: string;
   enableRcon?: boolean;
   rconPort?: string;
   rconPassword?: string;

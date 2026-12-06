@@ -269,6 +269,12 @@ You can keep copying `.jar` files directly into the server’s `mods` folder, or
 
 Existing mods inside the `mods` directory are left untouched; remote downloads are only added if the target file is missing. Downloaded files are cached under `~/.mcrun/cache/mods` and hard-linked (or copied) into each world, so repeated server creations reuse the cached artifacts.
 
+### Import a Prism Launcher instance
+
+In **Create New Server**, choose **Import Prism Launcher ZIP** and select a native Prism export with its mods folder included. Review the bundled JARs, deselect client-only mods, and create a server with a new world name. The import copies the bundled JARs directly and mounts `config/`, `defaultconfigs/`, and `kubejs/` if present.
+
+Prism import creates a fresh world for **Minecraft 1.20.1 with Forge**. The default image uses Forge **47.3.6**. The import preview warns when the instance requests a different Forge build. ZIP uploads are limited to 512 MiB and expire after 30 minutes if unused.
+
 ## Web UI (React)
 
 A starter React + Vite frontend lives in `ui/`. It proxies API requests to the Go server and provides forms to create, stop, or delete servers.
@@ -281,13 +287,13 @@ npm run dev   # starts Vite on http://localhost:5173
 
 Make sure the API (`./mcrun api --host 127.0.0.1 --port 8080`) is running so the UI can reach it via the dev server proxy (`/api` → `127.0.0.1:8080`).
 
-Or start both backend and frontend together from the repo root:
+Start the API and Vite together from the repo root with a JDK, Go, and Node.js available:
 
 ```bash
-./scripts/dev.sh
+./gradlew dev
 ```
 
-Press `Ctrl+C` to terminate both processes cleanly.
+Open `http://localhost:5173`. The task installs the UI dependencies if needed. Press `Ctrl+C` to stop the API and Vite. Minecraft containers can be managed separately from the dashboard or CLI.
 
 ### Building from Source
 
@@ -297,7 +303,7 @@ Building the CLI from source, you will need the following installed:
 
 - [Golang](https://golang.org/doc/install)
 - [Docker](https://docs.docker.com/get-docker/)
-- [Gradle](https://gradle.org/install/)
+- A supported JDK, such as Java 21 or 25, for the bundled Gradle wrapper
 
 1. Clone the repository:
 
