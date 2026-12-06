@@ -55,7 +55,6 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 		Mods:              cfg.Mods,
 		EnableRcon:        cfg.EnableRcon,
 		CreatedAt:         time.Now().UTC(),
-		UpdatedAt:         time.Now().UTC(),
 	}
 
 	if cfg.EnableRcon {
@@ -67,16 +66,40 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 		meta.CreatedAt = existing.CreatedAt
 	}
 
+	return saveMetadata(metaPath, meta)
+}
+
+func saveMetadata(filename string, meta *ServerMetadata) error {
+	meta.UpdatedAt = time.Now().UTC()
 	data, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return err
 	}
 
-	if err := os.WriteFile(metaPath, data, 0o644); err != nil {
+	return writeServerFile(filename, data)
+}
+
+func writeServerFile(filename string, data []byte) error {
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(filename); err == nil && info.Mode().IsRegular() {
+		mode = info.Mode().Perm()
+	}
+	file, err := os.CreateTemp(filepath.Dir(filename), ".mcrun-config-")
+	if err != nil {
 		return err
 	}
-
-	return nil
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if err := file.Chmod(mode); err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), filename)
 }
 
 // LoadServerMetadata loads metadata for the given world directory.

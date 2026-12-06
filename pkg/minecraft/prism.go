@@ -23,17 +23,12 @@ const (
 	maxPrismManifest       = 1 << 20
 )
 
-var prismFolders = []struct {
-	path              string
-	selectedByDefault bool
-}{
-	{"config", true},
-	{"customnpcs", false},
-	{"defaultconfigs", true},
-	{"journeymap/server", false},
-	{"kubejs", true},
-	{"limitless_vehicle", false},
-	{"tacz", false},
+var defaultPrismMountDirs = []string{"config", "defaultconfigs", "kubejs"}
+
+// Client and runtime folders are omitted from the automatic mount picker.
+var skippedPrismFolders = []string{
+	"assets", "backups", "crash-reports", "downloads", "libraries", "logs",
+	"resourcepacks", "saves", "screenshots", "server-resource-packs", "shaderpacks", "versions",
 }
 
 // PrismArchive describes the server files available in a native Prism export.
@@ -97,32 +92,36 @@ func ReadPrismArchive(src io.ReaderAt, size int64) (*PrismArchive, error) {
 	seen := make(map[string]bool)
 	mounts := make(map[string]bool)
 	for _, entry := range archive.File {
-		if !entry.Mode().IsRegular() {
-			continue
-		}
-		relative, inside := strings.CutPrefix(entry.Name, instanceRoot)
+		relative, inside := strings.CutPrefix(strings.TrimSuffix(entry.Name, "/"), instanceRoot)
 		game, file, hasFile := strings.Cut(relative, "/")
 		if !inside || !hasFile || (game != "minecraft" && game != ".minecraft") {
 			continue
 		}
-		dir, name, hasDir := strings.Cut(file, "/")
-		if !hasDir {
-			continue
-		}
-		if dir == "mods" {
-			if strings.Contains(name, "/") || !strings.EqualFold(path.Ext(name), ".jar") {
+		first, name, _ := strings.Cut(file, "/")
+		if first == "mods" {
+			if !entry.Mode().IsRegular() || strings.Contains(name, "/") || !strings.EqualFold(path.Ext(name), ".jar") {
 				continue
 			}
 			pack.Mods = append(pack.Mods, name)
-		} else if dir := prismMountDir(file); dir != "" {
-			mounts[dir] = true
 		} else {
-			continue
+			dir := file
+			if entry.Mode().IsRegular() {
+				dir = path.Dir(file)
+			}
+			if ValidateMountPath(dir) != nil || slices.Contains(skippedPrismFolders, strings.ToLower(first)) {
+				continue
+			}
+			for ; dir != "." && !mounts[dir]; dir = path.Dir(dir) {
+				mounts[dir] = true
+			}
 		}
 		if gameRoot != "" && gameRoot != game {
 			return nil, fmt.Errorf("Prism ZIP contains files under both minecraft and .minecraft")
 		}
 		gameRoot = game
+		if entry.FileInfo().IsDir() {
+			continue
+		}
 		folded := strings.ToLower(file)
 		if seen[folded] {
 			return nil, fmt.Errorf("duplicate Prism file %q", file)
@@ -133,26 +132,17 @@ func ReadPrismArchive(src io.ReaderAt, size int64) (*PrismArchive, error) {
 	if len(pack.Mods) == 0 {
 		return nil, fmt.Errorf("no mod JARs found; include the mods folder when exporting from Prism")
 	}
-	for _, folder := range prismFolders {
-		if !mounts[folder.path] {
-			continue
-		}
-		pack.MountDirs = append(pack.MountDirs, folder.path)
-		if folder.selectedByDefault {
-			pack.DefaultMountDirs = append(pack.DefaultMountDirs, folder.path)
+	for dir := range mounts {
+		pack.MountDirs = append(pack.MountDirs, dir)
+	}
+	for _, dir := range defaultPrismMountDirs {
+		if mounts[dir] {
+			pack.DefaultMountDirs = append(pack.DefaultMountDirs, dir)
 		}
 	}
+	sort.Strings(pack.MountDirs)
 	sort.Strings(pack.Mods)
 	return pack, nil
-}
-
-func prismMountDir(file string) string {
-	for _, folder := range prismFolders {
-		if strings.HasPrefix(file, folder.path+"/") {
-			return folder.path
-		}
-	}
-	return ""
 }
 
 func (pack *PrismArchive) readVersions(manifest *zip.File) error {
@@ -218,8 +208,11 @@ func (pack *PrismArchive) SelectedMountDirs(requested []string) ([]string, error
 	}
 	selected := make([]string, 0, len(requested))
 	for _, dir := range requested {
-		if !slices.Contains(pack.MountDirs, dir) || slices.Contains(selected, dir) {
-			return nil, fmt.Errorf("invalid or duplicate Prism server folder %q", dir)
+		if _, found := slices.BinarySearch(pack.MountDirs, dir); !found {
+			return nil, fmt.Errorf("folder %q is unavailable in the Prism ZIP", dir)
+		}
+		if err := checkMountOverlap(dir, selected); err != nil {
+			return nil, err
 		}
 		selected = append(selected, dir)
 	}
@@ -232,29 +225,52 @@ func (pack *PrismArchive) Extract(root string, mods []string, mountDirs ...strin
 	if mountDirs == nil {
 		mountDirs = pack.DefaultMountDirs
 	}
+	selected, err := pack.SelectedMountDirs(mountDirs)
+	if err != nil {
+		return err
+	}
+	mounts := make(map[string]bool, len(selected))
+	for _, dir := range selected {
+		mounts[dir] = true
+	}
+	for _, dir := range pack.MountDirs {
+		if withinMount(dir, mounts) {
+			if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+				return err
+			}
+		}
+	}
 	for _, name := range mods {
 		file := "mods/" + name
 		entry := pack.files[file]
 		if entry == nil {
 			return fmt.Errorf("Prism mod %q is missing from the archive", name)
 		}
-		if err := extractPrismFile(root, file, entry); err != nil {
+		if err := extractZipFile(root, file, entry); err != nil {
 			return err
 		}
 	}
 	for file, entry := range pack.files {
-		dir := prismMountDir(file)
-		if dir == "" || !slices.Contains(mountDirs, dir) {
-			continue
-		}
-		if err := extractPrismFile(root, file, entry); err != nil {
-			return err
+		if withinMount(path.Dir(file), mounts) {
+			if err := extractZipFile(root, file, entry); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-func extractPrismFile(root, name string, entry *zip.File) error {
+func withinMount(dir string, mounts map[string]bool) bool {
+	for dir != "." {
+		if mounts[dir] {
+			return true
+		}
+		dir = path.Dir(dir)
+	}
+	return false
+}
+
+func extractZipFile(root, name string, entry *zip.File) error {
 	target := filepath.Join(root, filepath.FromSlash(name))
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err

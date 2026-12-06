@@ -54,6 +54,11 @@ esac
 	request("/servers", `{"worldName":"alpha","enableRcon":true}`, http.StatusCreated)
 	checkPorts("alpha", "25565", "25575")
 	request("/servers/alpha/stop", "", http.StatusAccepted)
+	writePrismTestFile(t, filepath.Join(home, ".mcrunignore"), "alpha\nlegacy\n", 0o644)
+	if err := os.Mkdir(filepath.Join(home, "legacy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePrismTestFile(t, filepath.Join(home, "docker-compose-legacy.yaml"), "services:\n  legacy:\n    ports:\n      - '25592:25565'\n", 0o644)
 	server = NewServer("127.0.0.1", 0)
 	request("/servers", `{"worldName":"bravo","port":"25576","enableRcon":true}`, http.StatusCreated)
 	checkPorts("bravo", "25576", "25578")
@@ -66,6 +71,7 @@ esac
 		{`"port":"25575"`, "game port 25575 is reserved by server alpha"},
 		{`"enableRcon":true,"rconPort":"25565"`, "RCON port 25565 is reserved by server alpha"},
 		{`"port":"25567"`, "game port 25567 is published by container gateway"},
+		{`"port":"25592"`, "game port 25592 is reserved by server legacy"},
 		{`"port":"25580","enableRcon":true,"rconPort":"25580"`, "game port and RCON port must differ"},
 		{`"port":"65536"`, "game port must be Auto or a number"},
 	} {

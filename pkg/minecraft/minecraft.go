@@ -121,7 +121,7 @@ volumes:
 		"join": filepath.Join,
 		"quote": func(value string) string {
 			// Quote the YAML scalar and disable Compose environment interpolation.
-			return strconv.Quote(strings.ReplaceAll(value, "$", "$$"))
+			return strconv.Quote(escapeComposeValue(value))
 		},
 	}).Parse(dockerComposeData))
 	if err := tmpl.Execute(data, mcconfig); err != nil {
@@ -136,6 +136,10 @@ volumes:
 	mcconfig.dockerComposeFile = dockerComposeFilePath
 
 	return nil
+}
+
+func escapeComposeValue(value string) string {
+	return strings.ReplaceAll(value, "$", "$$")
 }
 
 func StartServer(mcconfig *MinecraftConfig) error {

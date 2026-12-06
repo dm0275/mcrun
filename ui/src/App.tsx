@@ -1,8 +1,9 @@
-import { Dispatch, FormEvent, ReactNode, SetStateAction, useEffect, useState } from 'react';
+import { Dispatch, FormEvent, ReactNode, SetStateAction, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import JSZip from 'jszip';
 import {
+  addServerMount,
   createServer,
   deleteServer,
   discardPrismImport,
@@ -90,6 +91,17 @@ function togglePrismSelection(previous: Set<string>, item: string, checked: bool
   return selected;
 }
 
+function togglePrismMount(previous: Set<string>, dir: string, checked: boolean) {
+  if (!checked) return togglePrismSelection(previous, dir, false);
+  const path = dir.toLowerCase();
+  const next = new Set(Array.from(previous).filter((mount) => {
+    const existing = mount.toLowerCase();
+    return existing !== path && !existing.startsWith(`${path}/`) && !path.startsWith(`${existing}/`);
+  }));
+  next.add(dir);
+  return next;
+}
+
 export default function App() {
   const [createForm, setCreateForm] = useState<CreateFormState>(initialCreateState);
   const queryClient = useQueryClient();
@@ -97,11 +109,13 @@ export default function App() {
   const [selectedServer, setSelectedServer] = useState<ServerInfo | null>(null);
   const [prismMods, setPrismMods] = useState<Set<string>>(new Set());
   const [prismMountDirs, setPrismMountDirs] = useState<Set<string>>(new Set());
+  const [folderFilter, setFolderFilter] = useState('');
   const prismUpload = useMutation({
     mutationFn: uploadPrismZip,
     onSuccess: (preview, file) => {
       setPrismMods(new Set(preview.mods));
-      setPrismMountDirs(new Set(preview.defaultMountDirs ?? preview.mountDirs));
+      setPrismMountDirs(new Set(preview.defaultMountDirs ?? []));
+      setFolderFilter('');
       setCreateForm((prev) => ({
         ...prev,
         worldName: prev.worldName || slugifyWorldName(file.name.replace(/\.zip$/i, '')),
@@ -109,6 +123,7 @@ export default function App() {
     },
   });
   const prism = prismUpload.data;
+  const visibleMountDirs = prism?.mountDirs.filter((dir) => dir.toLowerCase().includes(folderFilter.trim().toLowerCase())) ?? [];
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -318,22 +333,33 @@ export default function App() {
                 ))}
               </div>
               {prism.mountDirs.length > 0 && (
-                <div className="mod-list prism-checklist" role="group" aria-label="Server folders">
-                  <p className="mod-list-title">Server folders</p>
-                  {prism.mountDirs.map((dir) => (
-                    <label className="checkbox-row" key={dir}>
-                      <input
-                        type="checkbox"
-                        checked={prismMountDirs.has(dir)}
-                        disabled={createMutation.isPending}
-                        onChange={(event) => {
-                          const checked = event.currentTarget.checked;
-                          setPrismMountDirs((previous) => togglePrismSelection(previous, dir, checked));
-                        }}
-                      />
-                      <span>{dir}/</span>
-                    </label>
-                  ))}
+                <div className="mod-list-card" role="group" aria-label="Folders to mount">
+                  <p className="mod-list-title">Folders to mount</p>
+                  <p className="muted">Select a folder or specific subfolders to copy and mount.</p>
+                  <input
+                    type="search"
+                    aria-label="Filter folders"
+                    placeholder="Filter folders"
+                    value={folderFilter}
+                    onChange={(event) => setFolderFilter(event.target.value)}
+                  />
+                  <div className="mod-list prism-checklist">
+                    {visibleMountDirs.map((dir) => (
+                      <label className="checkbox-row" key={dir}>
+                        <input
+                          type="checkbox"
+                          checked={prismMountDirs.has(dir)}
+                          disabled={createMutation.isPending}
+                          onChange={(event) => {
+                            const checked = event.currentTarget.checked;
+                            setPrismMountDirs((previous) => togglePrismMount(previous, dir, checked));
+                          }}
+                        />
+                        <span>{dir}/</span>
+                      </label>
+                    ))}
+                    {visibleMountDirs.length === 0 && <p className="muted">No matching folders.</p>}
+                  </div>
                 </div>
               )}
             </div>
@@ -662,6 +688,20 @@ function ServerRow({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteInitiated, setDeleteInitiated] = useState(false);
   const [editForm, setEditForm] = useState<EditFormState>(() => buildEditFormState(meta));
+  const [mountPath, setMountPath] = useState('');
+  const mountArchive = useRef<HTMLInputElement>(null);
+  const mountMutation = useMutation({
+    mutationFn: () => addServerMount(server.worldName, mountPath.trim(), mountArchive.current?.files?.[0]),
+    onSuccess: (metadata) => {
+      queryClient.setQueryData<ServerInfo[]>(['servers'], (servers) =>
+        servers?.map((item) => item.worldName === server.worldName ? { ...item, metadata } : item),
+      );
+      setMountPath('');
+      if (mountArchive.current) mountArchive.current.value = '';
+      setPendingRestart(true);
+    },
+  });
+  const editBusy = updateBusy || restartBusy || mountMutation.isPending;
   const modsDisplay = formatMods(meta?.mods, activePrismMods(meta));
 
   const statusClass = server.status === 'running' ? 'status-running' : server.status === 'stopped' ? 'status-stopped' : 'status-unknown';
@@ -700,11 +740,14 @@ function ServerRow({
     resetUpdate();
     resetRestart();
     setPendingRestart(false);
+    setMountPath('');
+    mountMutation.reset();
     setEditForm(buildEditFormState(meta));
     setIsEditing(true);
   };
 
   const handleCloseEdit = () => {
+    if (editBusy) return;
     resetUpdate();
     setPendingRestart(false);
     setIsEditing(false);
@@ -764,6 +807,7 @@ function ServerRow({
 
   const handleUpdateSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (editBusy) return;
     const normalizedMax = editForm.maxMemory.trim();
     const modsList = editForm.mods;
     const modsChanged = modsList.map(formatModInput).join(',') !==
@@ -772,9 +816,6 @@ function ServerRow({
     const originalDisabled = new Set(meta?.disabledPrismMods);
     const prismModsChanged = disabledPrismMods.length !== originalDisabled.size ||
       disabledPrismMods.some((name) => !originalDisabled.has(name));
-
-    // Reset pendingRestart at the start to ensure clean state for each update
-    setPendingRestart(false);
 
     try {
       await onUpdate(
@@ -796,8 +837,7 @@ function ServerRow({
         },
       );
     } catch (error) {
-      // Error handling is done by updateError prop
-      // On error, keep pendingRestart false since update didn't succeed
+      // The update error is displayed by the form.
     }
   };
 
@@ -901,7 +941,7 @@ function ServerRow({
               type="button"
               className="icon-button"
               onClick={handleCloseEdit}
-              disabled={restartBusy}
+              disabled={editBusy}
               aria-label="Close"
             >
               {CloseIcon}
@@ -918,6 +958,42 @@ function ServerRow({
                   placeholder="3G"
                 />
               </label>
+              {meta && server.hasCompose && (
+                <div className="mod-list-card">
+                  <p className="mod-list-title">Mounted folders</p>
+                  {Boolean(meta.mountDirs?.length) && (
+                    <ul className="mod-list">
+                      {meta.mountDirs?.map((dir) => <li key={dir}>{dir}/</li>)}
+                    </ul>
+                  )}
+                  <label>
+                    Folder path
+                    <input
+                      type="text"
+                      value={mountPath}
+                      onChange={(event) => setMountPath(event.target.value)}
+                      placeholder="e.g. packs/server"
+                      disabled={editBusy}
+                    />
+                  </label>
+                  <label>
+                    Folder ZIP (optional)
+                    <input ref={mountArchive} type="file" accept=".zip,application/zip" disabled={editBusy} />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={editBusy || !mountPath.trim()}
+                    onClick={() => {
+                      resetRestart();
+                      mountMutation.mutate();
+                    }}
+                  >
+                    {mountMutation.isPending ? 'Adding folder…' : 'Add folder'}
+                  </button>
+                  {mountMutation.error && <p className="error" role="alert">{mountMutation.error.message}</p>}
+                </div>
+              )}
               {Boolean(meta?.importedMods?.length) && (
                 <div className="mod-list-card">
                   <div>
@@ -1075,7 +1151,7 @@ function ServerRow({
             </div>
             {updateError && <p className="error">{updateError}</p>}
             <div className="server-edit-actions">
-              <button type="submit" className="btn-primary" disabled={updateBusy || restartBusy}>
+              <button type="submit" className="btn-primary" disabled={editBusy}>
                 {updateBusy ? (
                   <>
                     <span className="spinner-small"></span>
@@ -1092,7 +1168,7 @@ function ServerRow({
                 type="button"
                 className="btn-secondary"
                 onClick={handleCloseEdit}
-                disabled={updateBusy || restartBusy}
+                disabled={editBusy}
               >
                 Cancel
               </button>
@@ -1116,7 +1192,7 @@ function ServerRow({
                     type="button"
                     className="btn-primary"
                     onClick={handleRestart}
-                    disabled={restartBusy}
+                    disabled={editBusy}
                   >
                     {restartBusy ? (
                       <>

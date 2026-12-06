@@ -19,7 +19,15 @@ func TestListServers(t *testing.T) {
 	must(filepath.Join(temp, "cache"))
 	worldOne := filepath.Join(temp, "world-one")
 	must(worldOne)
-	must(filepath.Join(temp, "world-two"))
+	must(filepath.Join(temp, "tmp"))
+	must(filepath.Join(temp, "legacy"))
+	must(filepath.Join(temp, "hidden"))
+	if err := os.WriteFile(filepath.Join(temp, ".mcrunignore"), []byte("# Hidden worlds\n\n hidden \r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(temp, "docker-compose-legacy.yaml"), []byte("services:\n  legacy: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	compose := filepath.Join(temp, "docker-compose-world-one.yaml")
 	if err := os.WriteFile(compose, []byte("version: '3'"), 0o644); err != nil {
@@ -35,6 +43,11 @@ func TestListServers(t *testing.T) {
 	if err := SaveServerMetadata(metaCfg); err != nil {
 		t.Fatalf("failed to save metadata: %v", err)
 	}
+	metaCfg.WorldName = "hidden"
+	metaCfg.RootDir = filepath.Join(temp, "hidden")
+	if err := SaveServerMetadata(metaCfg); err != nil {
+		t.Fatal(err)
+	}
 
 	t.Setenv("MCRUN_DIR", temp)
 
@@ -47,15 +60,10 @@ func TestListServers(t *testing.T) {
 		t.Fatalf("expected 2 servers, got %d", len(servers))
 	}
 
-	if servers[0].WorldName != "world-one" || !servers[0].HasCompose {
+	if servers[0].WorldName != "legacy" || !servers[0].HasCompose || servers[0].Metadata != nil {
 		t.Fatalf("unexpected first server: %+v", servers[0])
 	}
-
-	if servers[0].Metadata == nil || servers[0].Metadata.Type != "forge" {
-		t.Fatalf("expected metadata for first server, got %+v", servers[0].Metadata)
-	}
-
-	if servers[1].WorldName != "world-two" || servers[1].HasCompose {
+	if servers[1].WorldName != "world-one" || !servers[1].HasCompose || servers[1].Metadata == nil || servers[1].Metadata.Type != "forge" {
 		t.Fatalf("unexpected second server: %+v", servers[1])
 	}
 }

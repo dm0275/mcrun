@@ -2,13 +2,10 @@ package minecraft
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/dm0275/mcrun/utils"
 )
 
 // ServerInfo describes minimal metadata for a provisioned server directory.
@@ -20,8 +17,7 @@ type ServerInfo struct {
 	Metadata   *ServerMetadata `json:"metadata,omitempty"`
 }
 
-// ListServers enumerates the directories under the mcrun home directory and
-// reports basic metadata for each potential server.
+// ListServers lists provisioned worlds, excluding names in .mcrunignore.
 func ListServers() ([]ServerInfo, error) {
 	return listServers(true)
 }
@@ -40,6 +36,14 @@ func listServers(includeStatus bool) ([]ServerInfo, error) {
 		return nil, err
 	}
 
+	// Port allocation uses the same inventory without the visibility filter.
+	var ignored map[string]bool
+	if includeStatus {
+		ignored, err = ignoredWorlds(mcRunDir)
+		if err != nil {
+			return nil, err
+		}
+	}
 	servers := make([]ServerInfo, 0, len(entries))
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -47,7 +51,7 @@ func listServers(includeStatus bool) ([]ServerInfo, error) {
 		}
 
 		name := entry.Name()
-		if name == "cache" || strings.HasPrefix(name, ".") {
+		if ValidateWorldName(name) != nil || ignored[name] {
 			continue
 		}
 
@@ -56,14 +60,20 @@ func listServers(includeStatus bool) ([]ServerInfo, error) {
 			Path:      filepath.Join(mcRunDir, name),
 		}
 
-		composeFile := fmt.Sprintf("%s/docker-compose-%s.yaml", mcRunDir, name)
-		info.HasCompose = utils.FileExists(composeFile)
+		composeFile := composePath(mcRunDir, name)
+		if validateDataPaths(mcRunDir, composeFile) == nil {
+			if file, err := os.Stat(composeFile); err == nil {
+				info.HasCompose = file.Mode().IsRegular()
+			}
+		}
+		if meta, err := loadServerMetadataInDataDir(mcRunDir, name); err == nil && meta.WorldName == name {
+			info.Metadata = meta
+		}
+		if info.Metadata == nil && !info.HasCompose {
+			continue
+		}
 		if includeStatus {
 			info.Status = GetServerStatus(name)
-		}
-
-		if meta, err := loadServerMetadataInDataDir(mcRunDir, name); err == nil {
-			info.Metadata = meta
 		}
 
 		servers = append(servers, info)
@@ -74,4 +84,26 @@ func listServers(includeStatus bool) ([]ServerInfo, error) {
 	})
 
 	return servers, nil
+}
+
+func ignoredWorlds(dataDir string) (map[string]bool, error) {
+	file := filepath.Join(dataDir, ".mcrunignore")
+	if err := validateDataPaths(dataDir, file); err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	ignored := make(map[string]bool)
+	for _, line := range strings.Split(string(data), "\n") {
+		name := strings.TrimSpace(line)
+		if name != "" && !strings.HasPrefix(name, "#") {
+			ignored[name] = true
+		}
+	}
+	return ignored, nil
 }

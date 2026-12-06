@@ -204,7 +204,7 @@ Error responses include:
 
 ### `GET /servers`
 
-Lists the directories detected under `~/.mcrun` along with metadata such as runtime status, server type, mods declared, and whether a Compose file exists.
+Lists provisioned servers under `MCRUN_DIR` (defaults to `~/.mcrun`). A server is listed when its directory has server metadata or a corresponding saved Compose file. Add exact directory names to `$MCRUN_DIR/.mcrunignore`, one per line, to hide them from the dashboard and `mcrun servers list`. Blank lines and lines starting with `#` are skipped. Hidden servers keep their assigned ports.
 
 ```bash
 curl http://127.0.0.1:8080/servers
@@ -275,7 +275,7 @@ Existing mods inside the `mods` directory are left untouched; remote downloads a
 
 ### Import a Prism Launcher instance
 
-In **Create New Server**, choose **Import Prism Launcher ZIP** and select a native Prism export with its mods folder included. Review the bundled JARs, deselect client-only mods, and choose the folders to copy and mount for the new server. The preview selects `config/`, `defaultconfigs/`, and `kubejs/` when present. Select any additional folders your modpack needs.
+In **Create New Server**, choose **Import Prism Launcher ZIP** and select a native Prism export with its mods folder included. Review the bundled JARs and deselect client-only mods. **Folders to mount** shows directories found in the exported game folder. The preview selects `config/`, `defaultconfigs/`, and `kubejs/` when present. Choose a folder or individual subfolders to copy and mount at their original paths.
 
 Prism import creates a fresh world for **Minecraft 1.20.1 with Forge**. The default image uses Forge **47.3.6**. The import preview warns when the instance requests a different Forge build.
 
@@ -283,12 +283,16 @@ ZIP uploads default to **2 GiB**. Set `MCRUN_PRISM_MAX_UPLOAD_MIB` to override t
 
 For an imported server, open **Edit server config** and uncheck any JAR under **Bundled Prism mods**. Save and restart the server to apply the change. Recheck the JAR to restore it on the next start.
 
+### Add a server folder
+
+Open **Edit server config → Mounted folders**, enter a path relative to the server folder, and click **Add folder**. Add an optional ZIP to copy its contents into a new folder, or leave the ZIP field blank to mount an existing folder or create an empty one. Restart the server to apply the mount. Folder ZIPs use the same upload and expansion limits as Prism ZIPs.
+
 ## Run the dashboard with Docker
 
 From the repo root, build and start the dashboard and API together:
 
 ```bash
-docker compose up -d --build
+make rebuild
 ```
 
 Open `http://localhost:8080`. The service publishes the dashboard on loopback and manages Minecraft containers through the host's Docker socket. Only give trusted users access to this dashboard.
@@ -297,7 +301,7 @@ Open `http://localhost:8080`. The service publishes the dashboard on loopback an
 - Set `MCRUN_WEB_PORT` to change the dashboard port. Set `MCRUN_DOCKER_SOCKET` if your Docker daemon uses a different local Unix socket.
 - The RCON console reaches published Minecraft ports through `host.docker.internal`. Set `MCRUN_RCON_HOST` if your Docker host uses a different address.
 
-Stop the dashboard and API with `docker compose down`. Manage Minecraft containers through the dashboard or the `mcrun` CLI.
+Run `make` to list the available targets. Use `make build` to build the image, `make restart` to restart the dashboard with its current image and settings, and `make rebuild` to apply source or Compose changes. Use `make logs` to follow logs or `make status` to check the container. `make stop` stops the dashboard and `make down` also removes its container. Manage Minecraft containers through the dashboard or the `mcrun` CLI.
 
 ## Web UI (development)
 

@@ -109,6 +109,7 @@ export interface ServerMetadata {
   image: string;
   maxMemory?: string;
   minMemory?: string;
+  mountDirs?: string[];
   mods?: ModSpec[];
   importedMods?: string[];
   disabledPrismMods?: string[];
@@ -136,6 +137,15 @@ export interface ModSpec {
 
 export function listServers() {
   return request<ServerInfo[]>(`/servers`);
+}
+
+export function addServerMount(worldName: string, path: string, archive?: File) {
+  const params = new URLSearchParams({ path });
+  return request<ServerMetadata>(`/servers/${encodeURIComponent(worldName)}/mounts?${params}`, {
+    method: 'POST',
+    headers: archive ? { 'Content-Type': 'application/zip' } : undefined,
+    body: archive,
+  });
 }
 
 export function stopServer(worldName: string) {

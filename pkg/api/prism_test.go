@@ -48,6 +48,9 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 		"Test Pack/minecraft/journeymap/server/global.config": "server settings",
 		"Test Pack/minecraft/journeymap/data/tile.png":        "client tile",
 		"Test Pack/minecraft/saves/local/level.dat":           "save",
+		"Test Pack/minecraft/screenshots/game.png":            "screenshot",
+		"Test Pack/minecraft/example-pack/server/data.txt":    "custom server files",
+		"Test Pack/minecraft/example-pack/client/data.txt":    "unselected client files",
 	})
 	preview := prismTestRequest(server, http.MethodPost, "/imports/prism", "application/zip", archive)
 	if preview.Code != http.StatusCreated {
@@ -67,7 +70,7 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	if pack.ForgeVersion != "47.4.10" || pack.ImageForgeVersion != "47.3.6" {
 		t.Fatalf("expected both Forge versions in preview: %s", preview.Body)
 	}
-	if strings.Join(pack.MountDirs, ",") != "config,customnpcs,defaultconfigs,journeymap/server,kubejs,limitless_vehicle,tacz" ||
+	if strings.Join(pack.MountDirs, ",") != "config,customnpcs,defaultconfigs,example-pack,example-pack/client,example-pack/server,journeymap,journeymap/data,journeymap/server,kubejs,kubejs/server,limitless_vehicle,tacz" ||
 		strings.Join(pack.DefaultMountDirs, ",") != "config,defaultconfigs,kubejs" {
 		t.Fatalf("unexpected folder choices: %s", preview.Body)
 	}
@@ -95,10 +98,13 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	if result := create("prism-test", []string{"missing.jar"}, nil); result.Code != http.StatusBadRequest {
 		t.Fatalf("unknown selection: %d %s", result.Code, result.Body)
 	}
-	if result := create("prism-test", aJar, []string{"journeymap"}); result.Code != http.StatusBadRequest {
+	if result := create("prism-test", aJar, []string{"screenshots"}); result.Code != http.StatusBadRequest {
 		t.Fatalf("unknown folder selection: %d %s", result.Code, result.Body)
 	}
-	folders := []string{"config", "defaultconfigs", "journeymap/server", "kubejs", "tacz"}
+	if result := create("prism-test", aJar, []string{"journeymap", "journeymap/server"}); result.Code != http.StatusBadRequest {
+		t.Fatalf("overlapping folder selection: %d %s", result.Code, result.Body)
+	}
+	folders := []string{"config", "defaultconfigs", "example-pack/server", "journeymap/server", "kubejs", "tacz"}
 	if result := create("prism-test", aJar, folders); result.Code != http.StatusCreated || !strings.Contains(result.Body.String(), "starting") {
 		t.Fatalf("create: %d %s", result.Code, result.Body)
 	}
@@ -117,13 +123,14 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 		"kubejs/server/a.js":              "script",
 		"tacz/test.zip":                   "pack",
 		"journeymap/server/global.config": "server settings",
+		"example-pack/server/data.txt":    "custom server files",
 	} {
 		data, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil || string(data) != content {
 			t.Fatalf("%s: got %q, err %v", name, data, err)
 		}
 	}
-	for _, name := range []string{"mods/b.jar", "mods/c.jar.disabled", "saves", "world/level.dat", "limitless_vehicle", "customnpcs", "journeymap/data"} {
+	for _, name := range []string{"mods/b.jar", "mods/c.jar.disabled", "saves", "screenshots", "world/level.dat", "limitless_vehicle", "customnpcs", "journeymap/data", "example-pack/client"} {
 		if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
 			t.Fatalf("unexpected imported file %s: %v", name, err)
 		}

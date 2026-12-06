@@ -198,6 +198,10 @@ func (s *Server) handleServerByName(w http.ResponseWriter, r *http.Request) {
 	}
 
 	action := parts[1]
+	if len(parts) == 2 && action == "mounts" {
+		s.handleAddMount(w, r, worldName)
+		return
+	}
 	if len(parts) == 2 && action == "stop" {
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")

@@ -2,10 +2,13 @@ package minecraft
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/dm0275/mcrun/utils"
+	"gopkg.in/yaml.v3"
 )
 
 const maxTCPPort = 65535
@@ -99,10 +102,16 @@ func reservedPorts(excludeWorld string) (map[int]string, error) {
 	reserved := make(map[int]string)
 	for _, server := range servers {
 		meta := server.Metadata
-		if meta == nil || strings.EqualFold(server.WorldName, excludeWorld) {
+		if strings.EqualFold(server.WorldName, excludeWorld) {
 			continue
 		}
 		owner := "reserved by server " + server.WorldName
+		if meta == nil {
+			for _, port := range savedComposePorts(composePath(filepath.Dir(server.Path), server.WorldName), server.WorldName) {
+				reserved[port] = owner
+			}
+			continue
+		}
 		if port := parsePort(strings.TrimSpace(meta.Port)); port != 0 {
 			reserved[port] = owner
 		}
@@ -112,6 +121,43 @@ func reservedPorts(excludeWorld string) (map[int]string, error) {
 	}
 	addDockerPorts(reserved, excludeWorld+"-minecraft")
 	return reserved, nil
+}
+
+func savedComposePorts(filename, world string) []int {
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		return nil
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil
+	}
+	ports := yamlValue(composeService(&doc, world), "ports")
+	if ports == nil || ports.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var published []int
+	for _, binding := range ports.Content {
+		var host string
+		if binding.Kind == yaml.ScalarNode {
+			value, protocol, _ := strings.Cut(binding.Value, "/")
+			if protocol != "" && protocol != "tcp" {
+				continue
+			}
+			if pos := strings.LastIndexByte(value, ':'); pos >= 0 {
+				host = value[:pos]
+				host = host[strings.LastIndexByte(host, ':')+1:]
+			}
+		} else if port := yamlValue(binding, "published"); port != nil {
+			if protocol := yamlValue(binding, "protocol"); protocol == nil || protocol.Value == "tcp" {
+				host = port.Value
+			}
+		}
+		if port := parsePort(host); port != 0 {
+			published = append(published, port)
+		}
+	}
+	return published
 }
 
 // Docker can report host bindings from containers outside mcrun. Saved world

@@ -15,7 +15,7 @@ flowchart LR
 2. The API runs `docker compose -f <compose-file> up -d` using the Docker CLI and Compose plugin included in the [dashboard image](../Dockerfile).
 3. The CLI connects through `/var/run/docker.sock`, which the [dashboard Compose file](../compose.yaml) mounts into the container. The daemon creates the Minecraft container alongside the dashboard.
 
-Starting an existing Minecraft server reuses its Compose file. Running `docker compose down` from the repository root stops the dashboard and API. Use the dashboard’s **Stop** action or the `mcrun` CLI to stop a Minecraft server.
+Starting an existing Minecraft server reuses its Compose file. Run `make down` from the repository root to stop and remove the dashboard container. Use the dashboard’s **Stop** action or the `mcrun` CLI to stop a Minecraft server.
 
 ## Why the data path must match
 
