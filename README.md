@@ -17,7 +17,7 @@ With Docker Compose and `make` installed, run this from the repository root to b
 make rebuild
 ```
 
-Open `http://localhost:8080` and use **Create New Server** to provision a world or import a Prism Launcher ZIP. The service publishes the dashboard on loopback and manages Minecraft containers through the host's Docker socket. Only give trusted users access to this dashboard.
+Open `http://localhost:8080` and use **New server** to provision a world or import a Prism Launcher ZIP. The service publishes the dashboard on loopback and manages Minecraft containers through the host's Docker socket. Only give trusted users access to this dashboard.
 
 - Set `MCRUN_DIR` to an absolute host path to use a data directory other than `~/.mcrun`. Compose mounts it at the same path inside the dashboard container so Minecraft containers can open the generated world and mod mounts.
 - Set `MCRUN_WEB_PORT` to change the dashboard port. Set `MCRUN_DOCKER_SOCKET` if your Docker daemon uses a different local Unix socket.
@@ -253,17 +253,17 @@ Existing mods inside the `mods` directory are left untouched; remote downloads a
 
 ### Import a Prism Launcher instance
 
-In **Create New Server**, choose **Import Prism Launcher ZIP** and select a native Prism export with its mods folder included. Review the bundled JARs and deselect client-only mods. **Folders to mount** lists directories directly under the exported `minecraft/` or `.minecraft/` folder. The preview selects `config/`, `defaultconfigs/`, and `kubejs/` when present. Each selected folder is copied with its contents and mounted at its original path.
+Open **New server**, choose **Import Prism Launcher ZIP**, and select a native Prism export with its mods folder included. Review the bundled JARs and deselect client-only mods. **Folders to mount** lists directories directly under the exported `minecraft/` or `.minecraft/` folder. The preview selects `config/`, `defaultconfigs/`, and `kubejs/` when present. Each selected folder is copied with its contents and mounted at its original path.
 
 Prism import creates a fresh world for **Minecraft 1.20.1 with Forge**. The default image uses Forge **47.3.6**. The import preview warns when the instance requests a different Forge build.
 
 ZIP uploads default to **2 GiB**. Set `MCRUN_PRISM_MAX_UPLOAD_MIB` to override the cap in MiB, such as `1024` for 1 GiB. Archives are checked against a separate 2 GiB expanded-size limit and 20,000-entry limit. Unused uploads expire after 30 minutes.
 
-For an imported server, open **Edit server config** and uncheck any JAR under **Bundled Prism mods**. Save and restart the server to apply the change. Recheck the JAR to restore it on the next start.
+For an imported server, open **Edit server config → Mods** and uncheck any JAR under **Bundled Prism mods**. Save and restart the server to apply the change. Recheck the JAR to restore it on the next start.
 
 ### Add a server folder
 
-Open **Edit server config → Mounted folders**, enter a path relative to the server folder, and click **Add folder**. Add an optional ZIP to copy its contents into a new folder, or leave the ZIP field blank to mount an existing folder or create an empty one. Restart the server to apply the mount. Folder ZIPs use the same upload and expansion limits as Prism ZIPs.
+Open **Edit server config → Folders**, enter a path relative to the server folder, and click **Add folder**. Add an optional ZIP to copy its contents into a new folder, or leave the ZIP field blank to mount an existing folder or create an empty one. Restart the server to apply the mount. Folder ZIPs use the same upload and expansion limits as Prism ZIPs.
 
 ## Web UI (development)
 
