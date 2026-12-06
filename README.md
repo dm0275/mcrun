@@ -1,64 +1,40 @@
 # MC Run
 
-`mcrun` is a command-line interface (CLI) utility for creating Minecraft servers. 
-The servers are run inside Docker containers and use images built by the [`minecraft-server-docker`](https://github.com/dm0275/minecraft-server-docker) repository.
+`mcrun` is a Minecraft server manager with a web dashboard, an HTTP API, and a command-line interface. It runs Vanilla, Forge, and Fabric servers in Docker containers using images from [`minecraft-server-docker`](https://github.com/dm0275/minecraft-server-docker).
 
 ## Features
 
-- **Easy Server Creation**: Quickly spin up Minecraft servers using Docker images.
-- **Customizable**: Pass in server configurations and manage multiple instances with ease.
-- **HTTP API**: Launch an API layer and drive server lifecycle actions from other tools or a UI.
-- **Managed Mods**: Continue dropping mods into `modsDir` manually or have `mcrun` fetch them straight from CurseForge.
+- **Web dashboard** for creating, starting, stopping, and configuring servers and sending console commands over RCON.
+- **HTTP API** for managing servers from scripts and other tools.
+- **CLI** for running and managing servers from a terminal.
+- **Mod management** for importing Prism Launcher ZIPs, downloading CurseForge mods, and mounting server folders.
 
-## Prerequisites
-* [Docker](https://docs.docker.com/get-docker/)
+## Run the dashboard with Docker
 
-## Installation & Usage
+With Docker Compose and `make` installed, run this from the repository root to build and start the dashboard and API. [Install Docker](https://docs.docker.com/get-docker/)
 
-To use `mcrun`, you can download the built binaries from the latest release.
-
-1. Download the binary:
-
-   ```bash
-   curl -L -o mcrun https://github.com/dm0275/mcrun/releases/download/<version>/mcrun-<os>-<arch>
-   
-   # Example
-   curl -L -o mcrun https://github.com/dm0275/mcrun/releases/download/v0.0.2/mcrun-darwin-amd64
-   ```
-
-2. Make the binary executable:
-
-   ```bash
-   chmod +x mcrun
-   ```
-
-3. Run the CLI to create a new Minecraft server:
-
-   ```bash
-   ./mcrun forge start --version forge-1.20.1 --world-name <world_name>
-   ```
-
-This command will pull the appropriate Docker image and create a new Minecraft server instance.
-
-
-### Available Commands
-
+```bash
+make rebuild
 ```
-mcrun is a command-line interface (CLI) utility for creating Minecraft servers.
 
-Usage:
-  mcrun [command]
+Open `http://localhost:8080` and use **Create New Server** to provision a world or import a Prism Launcher ZIP. The service publishes the dashboard on loopback and manages Minecraft containers through the host's Docker socket. Only give trusted users access to this dashboard.
 
-Available Commands:
-  api         Start the HTTP API server.
-  fabric      Configures a Minecraft Fabric server instance.
-  forge       Configures a Minecraft Forge server instance.
-  help        Help about any command
-  servers     Manage Minecraft servers.
-  setup       Setup Minecraft server directory structure Forge server
-  vanilla     Configures a Minecraft server (vanilla) instance.
-  version     Display the current version of the mcrun CLI.
+- Set `MCRUN_DIR` to an absolute host path to use a data directory other than `~/.mcrun`. Compose mounts it at the same path inside the dashboard container so Minecraft containers can open the generated world and mod mounts.
+- Set `MCRUN_WEB_PORT` to change the dashboard port. Set `MCRUN_DOCKER_SOCKET` if your Docker daemon uses a different local Unix socket.
+- The RCON console reaches published Minecraft ports through `host.docker.internal`. Set `MCRUN_RCON_HOST` if your Docker host uses a different address.
+
+Run `make` to list the available targets. Use `make build` to build the image, `make restart` to restart the dashboard with its current image and settings, and `make rebuild` to apply source or Compose changes. Use `make logs` to follow logs or `make status` to check the container. `make stop` stops the dashboard and `make down` also removes its container. Manage Minecraft containers through the dashboard or the `mcrun` CLI. [Docker architecture](docs/docker-architecture.md)
+
+## Use the CLI
+
+Download the binary for your operating system and architecture and save it as `mcrun`. With Docker running, make the binary executable and start a server. [mcrun releases](https://github.com/dm0275/mcrun/releases)
+
+```bash
+chmod +x ./mcrun
+./mcrun forge start --version forge-1.20.1 --world-name my-forge-world
 ```
+
+Run `./mcrun --help` for the available commands and flags.
 
 ### Listing servers
 
@@ -68,17 +44,19 @@ Use the CLI to see which worlds exist under the mcrun home directory:
 ./mcrun servers list
 ```
 
-The output shows runtime status (running/stopped), type, version, mod count, compose status, and filesystem path for every world. Each server directory contains a `metadata.json` file that stores this information and is reused by the API listing endpoint.
+The CLI and API share the same server inventory. The list shows each world's runtime status, type, version, mod count, Compose status, and filesystem path when that information is available.
 
 ## HTTP API
 
-Launch the API server with:
+The Docker dashboard serves the API on the same port under `/api`. For example, list your servers with `curl http://localhost:8080/api/servers`.
+
+To start the API directly, run the Go binary with the `api` subcommand.
 
 ```bash
 ./mcrun api --host 127.0.0.1 --port 8080
 ```
 
-Once running, the following endpoints are available:
+Pass `--ui-dir` with the path to a built dashboard to serve it from the same process. The examples below use the standalone API paths. When using the dashboard deployment, prefix each path with `/api`.
 
 ### `GET /healthz`
 
@@ -287,25 +265,9 @@ For an imported server, open **Edit server config** and uncheck any JAR under **
 
 Open **Edit server config → Mounted folders**, enter a path relative to the server folder, and click **Add folder**. Add an optional ZIP to copy its contents into a new folder, or leave the ZIP field blank to mount an existing folder or create an empty one. Restart the server to apply the mount. Folder ZIPs use the same upload and expansion limits as Prism ZIPs.
 
-## Run the dashboard with Docker
-
-From the repo root, build and start the dashboard and API together:
-
-```bash
-make rebuild
-```
-
-Open `http://localhost:8080`. The service publishes the dashboard on loopback and manages Minecraft containers through the host's Docker socket. Only give trusted users access to this dashboard.
-
-- Set `MCRUN_DIR` to an absolute host path to use a data directory other than `~/.mcrun`. Compose mounts it at the same path inside the dashboard container so Minecraft containers can open the generated world and mod mounts.
-- Set `MCRUN_WEB_PORT` to change the dashboard port. Set `MCRUN_DOCKER_SOCKET` if your Docker daemon uses a different local Unix socket.
-- The RCON console reaches published Minecraft ports through `host.docker.internal`. Set `MCRUN_RCON_HOST` if your Docker host uses a different address.
-
-Run `make` to list the available targets. Use `make build` to build the image, `make restart` to restart the dashboard with its current image and settings, and `make rebuild` to apply source or Compose changes. Use `make logs` to follow logs or `make status` to check the container. `make stop` stops the dashboard and `make down` also removes its container. Manage Minecraft containers through the dashboard or the `mcrun` CLI.
-
 ## Web UI (development)
 
-A starter React + Vite frontend lives in `ui/`. It proxies API requests to the Go server and provides forms to create, stop, or delete servers.
+The React dashboard lives in `ui/`. During development, Vite proxies dashboard requests to the Go API.
 
 ```bash
 cd ui
@@ -325,11 +287,9 @@ Open `http://localhost:5173`. The task installs the UI dependencies if needed. P
 
 Vite listens on loopback by default. For development over a LAN or through a reverse proxy, set `MCRUN_DEV_HOST` to the interface address to listen on and `MCRUN_DEV_HMR_HOST` to the hostname the browser uses for hot reload, if needed. Export these variables in your shell or add them to `.local/.env.development` at the repository root.
 
-### Building from Source
+## Build the Go binary from source
 
-#### Prerequisites
-
-Building the CLI from source, you will need the following installed:
+The Go binary provides both the CLI and the HTTP API. Building it from source requires the following tools.
 
 - [Golang](https://golang.org/doc/install)
 - [Docker](https://docs.docker.com/get-docker/)
@@ -341,13 +301,13 @@ Building the CLI from source, you will need the following installed:
    git clone https://github.com/dm0275/mcrun.git 
    ```
 
-2. Build the CLI using Gradle:
+2. Build the binary using Gradle:
 
    ```bash
    ./gradlew build
    ```
 
-3. The built CLI will be available in the `build` directory:
+3. The built binary will be available in the `build` directory:
 
    ```bash
    ./build/mcrun-<os>-<arch>
