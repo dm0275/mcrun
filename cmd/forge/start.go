@@ -1,7 +1,11 @@
 package forge
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"slices"
+
 	"github.com/dm0275/mcrun/cmd/common"
 	"github.com/dm0275/mcrun/pkg/minecraft"
 	"github.com/dm0275/mcrun/utils"
@@ -15,9 +19,32 @@ func NewForgeStartCmd() *cobra.Command {
 		Short: "Launch a Minecraft Forge server instance.",
 		Run: func(cmd *cobra.Command, args []string) {
 			fmt.Println(fmt.Sprintf("Starting forge server: %s", mcConfig.WorldName))
+			unlock, err := minecraft.LockProvisioning()
+			utils.CheckErr(err)
+			defer unlock()
 
 			// Setup directories
-			err := minecraft.SetupDirectories(mcConfig)
+			err = minecraft.SetupDirectories(mcConfig)
+			utils.CheckErr(err)
+
+			meta, err := minecraft.LoadServerMetadata(mcConfig.RootDir)
+			if err == nil && meta.PrismForgeVersion != "" {
+				if cmd.Flags().Changed("version") && mcConfig.Version != meta.Version {
+					utils.CheckErr(fmt.Errorf("this Prism server uses the %s image tag", meta.Version))
+				}
+				flags := cmd.Flags().NFlag()
+				if flags == 1 || (flags == 2 && cmd.Flags().Changed("version")) {
+					utils.CheckErr(minecraft.StartServerFromCompose(mcConfig.WorldName))
+					fmt.Println("Minecraft server has started ✅")
+					return
+				}
+				applyPrismSettings(cmd, mcConfig, meta)
+			} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+				// Legacy servers can regenerate metadata if it is unreadable.
+				fmt.Printf("Skipping existing server metadata: %v\n", err)
+			}
+
+			err = common.AssignStartPorts(cmd, mcConfig, meta)
 			utils.CheckErr(err)
 
 			// Generate server properties
@@ -25,6 +52,17 @@ func NewForgeStartCmd() *cobra.Command {
 				err = minecraft.GenerateServerConfig(mcConfig.ServerConfigFile)
 				utils.CheckErr(err)
 			}
+
+			switch {
+			case mcConfig.PrismForgeVersion == "":
+				err = minecraft.SyncMods(mcConfig)
+			case cmd.Flags().Changed("curseforge-mod"):
+				err = minecraft.SyncPrismManagedMods(mcConfig)
+			}
+			utils.CheckErr(err)
+
+			err = minecraft.SaveServerMetadata(mcConfig)
+			utils.CheckErr(err)
 
 			// Generate Compose file
 			err = minecraft.GenerateComposeFile(mcConfig)
@@ -42,6 +80,28 @@ func NewForgeStartCmd() *cobra.Command {
 	configureForgeStartFlags(forgeCmd, mcConfig)
 
 	return forgeCmd
+}
+
+func applyPrismSettings(cmd *cobra.Command, cfg *minecraft.MinecraftConfig, meta *minecraft.ServerMetadata) {
+	cfg.Version = meta.Version
+	cfg.Image = meta.Image
+	cfg.PrismForgeVersion = meta.PrismForgeVersion
+	cfg.ImportedMods = meta.ImportedMods
+	cfg.ExistingMods = meta.Mods
+	for _, mount := range meta.MountDirs {
+		if !slices.Contains(cfg.MountDirs, mount) {
+			cfg.MountDirs = append(cfg.MountDirs, mount)
+		}
+	}
+	if !cmd.Flags().Changed("curseforge-mod") {
+		cfg.Mods = meta.Mods
+	}
+	if !cmd.Flags().Changed("min-memory") && meta.MinMemory != "" {
+		cfg.MinMemory = meta.MinMemory
+	}
+	if !cmd.Flags().Changed("max-memory") && meta.MaxMemory != "" {
+		cfg.MaxMemory = meta.MaxMemory
+	}
 }
 
 func configureForgeStartFlags(cmd *cobra.Command, mcconfig *minecraft.MinecraftConfig) {

@@ -8,3 +8,10 @@ vendor/
 build
 
 dist/
+.gocache/
+.local/
+
+# UI
+node_modules/
+
+tmp/

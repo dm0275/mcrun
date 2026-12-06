@@ -64,6 +64,10 @@ func TestNewMinecraftConfig(t *testing.T) {
 				GameMode:          "0",
 				EnableCmdBlock:    false,
 				LocalServerConfig: true,
+				ServerType:        "vanilla",
+				EnableRcon:        false,
+				RconPort:          "25575",
+				RconPassword:      "minecraft",
 			},
 		},
 	}
@@ -92,6 +96,10 @@ func TestNewMinecraftForgeConfig(t *testing.T) {
 				GameMode:          "0",
 				EnableCmdBlock:    true,
 				LocalServerConfig: true,
+				ServerType:        "forge",
+				EnableRcon:        false,
+				RconPort:          "25575",
+				RconPassword:      "minecraft",
 			},
 		},
 	}
@@ -120,6 +128,10 @@ func TestNewMinecraftFabricConfig(t *testing.T) {
 				GameMode:          "0",
 				EnableCmdBlock:    true,
 				LocalServerConfig: true,
+				ServerType:        "fabric",
+				EnableRcon:        false,
+				RconPort:          "25575",
+				RconPassword:      "minecraft",
 			},
 		},
 	}
@@ -169,7 +181,9 @@ func TestSetupDirectories(t *testing.T) {
 				t.Setenv("MCRUN_DIR", homeDir)
 			}
 
-			if err := SetupDirectories(tt.args.mcconfig); (err != nil) != tt.wantErr {
+			cfg := NewMinecraftConfig()
+			cfg.WorldName = tt.args.mcconfig.WorldName
+			if err := SetupDirectories(cfg); (err != nil) != tt.wantErr {
 				t.Errorf("SetupDirectories() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})

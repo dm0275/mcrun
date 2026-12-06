@@ -16,3 +16,10 @@ go {
     arch = listOf("amd64", "arm64")
     ldFlags = mapOf("github.com/dm0275/mcrun/pkg/version.version" to "$version")
 }
+
+tasks.register<Exec>("dev") {
+    group = "application"
+    description = "Run the Go API and Vite dev server until cancelled."
+    workingDir = projectDir
+    commandLine("bash", "scripts/dev.sh")
+}

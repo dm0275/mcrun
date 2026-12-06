@@ -2,6 +2,8 @@ package fabric
 
 import (
 	"fmt"
+
+	"github.com/dm0275/mcrun/cmd/common"
 	"github.com/dm0275/mcrun/pkg/minecraft"
 	"github.com/dm0275/mcrun/utils"
 	"github.com/spf13/cobra"
@@ -14,9 +16,16 @@ func NewFabricStartCmd() *cobra.Command {
 		Short: "Launch a Minecraft Fabric server instance.",
 		Run: func(cmd *cobra.Command, args []string) {
 			fmt.Println(fmt.Sprintf("Running fabric server: %s", mcConfig.WorldName))
+			unlock, err := minecraft.LockProvisioning()
+			utils.CheckErr(err)
+			defer unlock()
 
 			// Setup directories
-			err := minecraft.SetupDirectories(mcConfig)
+			err = minecraft.SetupDirectories(mcConfig)
+			utils.CheckErr(err)
+
+			meta, _ := minecraft.LoadServerMetadata(mcConfig.RootDir)
+			err = common.AssignStartPorts(cmd, mcConfig, meta)
 			utils.CheckErr(err)
 
 			// Generate server properties
@@ -24,6 +33,12 @@ func NewFabricStartCmd() *cobra.Command {
 				err = minecraft.GenerateServerConfig(mcConfig.ServerConfigFile)
 				utils.CheckErr(err)
 			}
+
+			err = minecraft.SyncMods(mcConfig)
+			utils.CheckErr(err)
+
+			err = minecraft.SaveServerMetadata(mcConfig)
+			utils.CheckErr(err)
 
 			// Generate Compose file
 			err = minecraft.GenerateComposeFile(mcConfig)
@@ -44,13 +59,5 @@ func NewFabricStartCmd() *cobra.Command {
 }
 
 func configureFabricStartFlags(cmd *cobra.Command, mcconfig *minecraft.MinecraftConfig) {
-	cmd.Flags().StringVarP(&mcconfig.WorldName, "world-name", "", "", "Name for the Minecraft server")
-	cmd.MarkFlagRequired("world-name")
-
-	cmd.Flags().StringVarP(&mcconfig.Version, "version", "", mcconfig.Version, "Minecraft version")
-	cmd.Flags().StringVarP(&mcconfig.Port, "port", "", mcconfig.Port, "Server port")
-	cmd.Flags().StringVarP(&mcconfig.MinMemory, "min-memory", "", mcconfig.MinMemory, "Minimum memory limit")
-	cmd.Flags().StringVarP(&mcconfig.MaxMemory, "max-memory", "", mcconfig.MaxMemory, "Maximum memory limit")
-	cmd.Flags().StringVarP(&mcconfig.Seed, "seed", "", mcconfig.Seed, "Minecraft Seed")
-	cmd.Flags().StringVarP(&mcconfig.GameMode, "gamemode", "", "0", "Gamemode: Survival mode is gametype=0, Creative is gametype=1, Adventure is gametype=2, and Spectator is gametype=3")
+	common.ConfigureCommonFlags(cmd, mcconfig)
 }

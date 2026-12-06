@@ -2,6 +2,7 @@ package vanilla
 
 import (
 	"fmt"
+
 	"github.com/dm0275/mcrun/cmd/common"
 	"github.com/dm0275/mcrun/pkg/minecraft"
 	"github.com/dm0275/mcrun/utils"
@@ -15,9 +16,16 @@ func NewStartCmd() *cobra.Command {
 		Short: "Launch a Minecraft server instance.",
 		Run: func(cmd *cobra.Command, args []string) {
 			fmt.Println(fmt.Sprintf("Starting server: %s", mcConfig.WorldName))
+			unlock, err := minecraft.LockProvisioning()
+			utils.CheckErr(err)
+			defer unlock()
 
 			// Setup directories
-			err := minecraft.SetupDirectories(mcConfig)
+			err = minecraft.SetupDirectories(mcConfig)
+			utils.CheckErr(err)
+
+			meta, _ := minecraft.LoadServerMetadata(mcConfig.RootDir)
+			err = common.AssignStartPorts(cmd, mcConfig, meta)
 			utils.CheckErr(err)
 
 			// Generate server properties
@@ -25,6 +33,12 @@ func NewStartCmd() *cobra.Command {
 				err = minecraft.GenerateServerConfig(mcConfig.ServerConfigFile)
 				utils.CheckErr(err)
 			}
+
+			err = minecraft.SyncMods(mcConfig)
+			utils.CheckErr(err)
+
+			err = minecraft.SaveServerMetadata(mcConfig)
+			utils.CheckErr(err)
 
 			// Generate Compose file
 			err = minecraft.GenerateComposeFile(mcConfig)

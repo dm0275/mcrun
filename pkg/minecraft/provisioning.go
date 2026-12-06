@@ -1,0 +1,145 @@
+package minecraft
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+)
+
+// ServerImage is the approved repository for Minecraft server containers.
+const ServerImage = "dm0275/minecraft-server"
+
+var (
+	ErrOutsideDataDir = errors.New("server paths must stay under MCRUN_DIR")
+	ErrUnsafeCompose  = errors.New("saved Compose file violates the server creation policy")
+	worldNamePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	imageTagPattern   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+)
+
+// LockProvisioning serializes changes to world configuration and port assignments
+// for the API and CLI processes using the same data directory.
+func LockProvisioning() (func(), error) {
+	home, err := McRunHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(home, ".provision.lock"), os.O_CREATE|os.O_RDONLY|syscall.O_NOFOLLOW, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return func() { lock.Close() }, nil
+}
+
+func ValidateWorldName(name string) error {
+	if !worldNamePattern.MatchString(name) || strings.EqualFold(name, "cache") {
+		return fmt.Errorf("world name must start with a letter or number, use only letters, numbers, dots, underscores or hyphens, and differ from cache")
+	}
+	return nil
+}
+
+// ValidateProvisioning checks the user-configurable image and paths.
+func (cfg *MinecraftConfig) ValidateProvisioning() error {
+	if err := ValidateWorldName(cfg.WorldName); err != nil {
+		return err
+	}
+	if err := validateImage(cfg.Image, cfg.Version); err != nil {
+		return err
+	}
+	for _, dir := range cfg.MountDirs {
+		if dir == "." || !fs.ValidPath(dir) || strings.ContainsAny(dir, "\\:\x00\r\n") {
+			return fmt.Errorf("mount directory %q must be a relative directory inside the server's data directory", dir)
+		}
+	}
+	return nil
+}
+
+func validateImage(repository, tag string) error {
+	if repository != ServerImage && repository != "docker.io/"+ServerImage {
+		return fmt.Errorf("server images must use the %s repository", ServerImage)
+	}
+	if !imageTagPattern.MatchString(tag) {
+		return fmt.Errorf("version must be a valid Docker image tag")
+	}
+	return nil
+}
+
+func (cfg *MinecraftConfig) validateDataPaths() error {
+	targets := []string{
+		cfg.RootDir,
+		cfg.WorldDir,
+		cfg.ModsDir,
+		cfg.ModCacheDir,
+		filepath.Join(cfg.RootDir, metadataFileName),
+		composePath(cfg.McRunDir, cfg.WorldName),
+	}
+	if cfg.LocalServerConfig {
+		targets = append(targets, cfg.ServerConfigFile)
+	}
+	for _, dir := range cfg.MountDirs {
+		targets = append(targets, filepath.Join(cfg.RootDir, filepath.FromSlash(dir)))
+	}
+	return validateDataPaths(cfg.McRunDir, targets...)
+}
+
+func composePath(dataDir, worldName string) string {
+	return filepath.Join(dataDir, "docker-compose-"+worldName+".yaml")
+}
+
+// validateDataPaths checks both local paths and the destinations of existing symlinks.
+func validateDataPaths(dataDir string, targets ...string) error {
+	root, err := resolveDataPath(dataDir)
+	if err != nil {
+		return err
+	}
+	for _, target := range targets {
+		relative, err := filepath.Rel(dataDir, target)
+		if err != nil || relative == "." || !filepath.IsLocal(relative) {
+			return fmt.Errorf("%w: %q", ErrOutsideDataDir, target)
+		}
+		resolved, err := resolveDataPath(target)
+		if err != nil {
+			return err
+		}
+		relative, err = filepath.Rel(root, resolved)
+		if err != nil || relative == "." || !filepath.IsLocal(relative) {
+			return fmt.Errorf("%w: %q", ErrOutsideDataDir, target)
+		}
+	}
+	return nil
+}
+
+// resolveDataPath resolves existing components even when provisioning has yet
+// to create the requested file or directory.
+func resolveDataPath(target string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(target)
+	if !errors.Is(err, os.ErrNotExist) {
+		return resolved, err
+	}
+	if _, statErr := os.Lstat(target); !errors.Is(statErr, os.ErrNotExist) {
+		if statErr == nil {
+			return "", fmt.Errorf("%w: cannot resolve symlink %q", ErrOutsideDataDir, target)
+		}
+		return "", statErr
+	}
+	parent := filepath.Dir(target)
+	if parent == target {
+		return "", err
+	}
+	resolved, err = resolveDataPath(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolved, filepath.Base(target)), nil
+}

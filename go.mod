@@ -2,7 +2,12 @@ module github.com/dm0275/mcrun
 
 go 1.21.10
 
-require github.com/spf13/cobra v1.8.1
+toolchain go1.27.4
+
+require (
+	github.com/spf13/cobra v1.8.1
+	gopkg.in/yaml.v3 v3.0.1
+)
 
 require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
