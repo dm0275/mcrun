@@ -39,7 +39,8 @@ type PrismArchive struct {
 	MountDirs        []string `json:"mountDirs"`
 	DefaultMountDirs []string `json:"defaultMountDirs"`
 
-	files map[string]*zip.File
+	files       map[string]*zip.File
+	directories []string
 }
 
 // ReadPrismArchive indexes an archive. The reader must remain open for extraction.
@@ -98,6 +99,7 @@ func ReadPrismArchive(src io.ReaderAt, size int64) (*PrismArchive, error) {
 			continue
 		}
 		first, name, _ := strings.Cut(file, "/")
+		isDir := entry.FileInfo().IsDir()
 		if first == "mods" {
 			if !entry.Mode().IsRegular() || strings.Contains(name, "/") || !strings.EqualFold(path.Ext(name), ".jar") {
 				continue
@@ -111,15 +113,14 @@ func ReadPrismArchive(src io.ReaderAt, size int64) (*PrismArchive, error) {
 			if ValidateMountPath(dir) != nil || slices.Contains(skippedPrismFolders, strings.ToLower(first)) {
 				continue
 			}
-			for ; dir != "." && !mounts[dir]; dir = path.Dir(dir) {
-				mounts[dir] = true
-			}
+			mounts[first] = true
 		}
 		if gameRoot != "" && gameRoot != game {
 			return nil, fmt.Errorf("Prism ZIP contains files under both minecraft and .minecraft")
 		}
 		gameRoot = game
-		if entry.FileInfo().IsDir() {
+		if isDir {
+			pack.directories = append(pack.directories, file)
 			continue
 		}
 		folded := strings.ToLower(file)
@@ -233,8 +234,9 @@ func (pack *PrismArchive) Extract(root string, mods []string, mountDirs ...strin
 	for _, dir := range selected {
 		mounts[dir] = true
 	}
-	for _, dir := range pack.MountDirs {
-		if withinMount(dir, mounts) {
+	for _, dir := range pack.directories {
+		first, _, _ := strings.Cut(dir, "/")
+		if mounts[first] {
 			if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
 				return err
 			}
@@ -251,23 +253,14 @@ func (pack *PrismArchive) Extract(root string, mods []string, mountDirs ...strin
 		}
 	}
 	for file, entry := range pack.files {
-		if withinMount(path.Dir(file), mounts) {
+		first, _, _ := strings.Cut(file, "/")
+		if mounts[first] {
 			if err := extractZipFile(root, file, entry); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
-}
-
-func withinMount(dir string, mounts map[string]bool) bool {
-	for dir != "." {
-		if mounts[dir] {
-			return true
-		}
-		dir = path.Dir(dir)
-	}
-	return false
 }
 
 func extractZipFile(root, name string, entry *zip.File) error {

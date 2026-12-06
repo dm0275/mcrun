@@ -275,7 +275,7 @@ Existing mods inside the `mods` directory are left untouched; remote downloads a
 
 ### Import a Prism Launcher instance
 
-In **Create New Server**, choose **Import Prism Launcher ZIP** and select a native Prism export with its mods folder included. Review the bundled JARs and deselect client-only mods. **Folders to mount** shows directories found in the exported game folder. The preview selects `config/`, `defaultconfigs/`, and `kubejs/` when present. Choose a folder or individual subfolders to copy and mount at their original paths.
+In **Create New Server**, choose **Import Prism Launcher ZIP** and select a native Prism export with its mods folder included. Review the bundled JARs and deselect client-only mods. **Folders to mount** lists directories directly under the exported `minecraft/` or `.minecraft/` folder. The preview selects `config/`, `defaultconfigs/`, and `kubejs/` when present. Each selected folder is copied with its contents and mounted at its original path.
 
 Prism import creates a fresh world for **Minecraft 1.20.1 with Forge**. The default image uses Forge **47.3.6**. The import preview warns when the instance requests a different Forge build.
 

@@ -81,6 +81,8 @@ const initialCreateState: CreateFormState = {
   rconPassword: 'minecraft',
 };
 
+const compareModNames = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare;
+
 function togglePrismSelection(previous: Set<string>, item: string, checked: boolean) {
   const selected = new Set(previous);
   if (checked) {
@@ -89,17 +91,6 @@ function togglePrismSelection(previous: Set<string>, item: string, checked: bool
     selected.delete(item);
   }
   return selected;
-}
-
-function togglePrismMount(previous: Set<string>, dir: string, checked: boolean) {
-  if (!checked) return togglePrismSelection(previous, dir, false);
-  const path = dir.toLowerCase();
-  const next = new Set(Array.from(previous).filter((mount) => {
-    const existing = mount.toLowerCase();
-    return existing !== path && !existing.startsWith(`${path}/`) && !path.startsWith(`${existing}/`);
-  }));
-  next.add(dir);
-  return next;
 }
 
 export default function App() {
@@ -317,7 +308,7 @@ export default function App() {
               )}
               <p className="muted">Deselect any mods that are only needed on the Minecraft client.</p>
               <div className="mod-list prism-checklist" role="group" aria-label="Bundled mods">
-                {prism.mods.map((mod) => (
+                {[...prism.mods].sort(compareModNames).map((mod) => (
                   <label className="checkbox-row" key={mod}>
                     <input
                       type="checkbox"
@@ -335,7 +326,7 @@ export default function App() {
               {prism.mountDirs.length > 0 && (
                 <div className="mod-list-card" role="group" aria-label="Folders to mount">
                   <p className="mod-list-title">Folders to mount</p>
-                  <p className="muted">Select a folder or specific subfolders to copy and mount.</p>
+                  <p className="muted">Select top-level folders to copy and mount with their contents.</p>
                   <input
                     type="search"
                     aria-label="Filter folders"
@@ -352,7 +343,7 @@ export default function App() {
                           disabled={createMutation.isPending}
                           onChange={(event) => {
                             const checked = event.currentTarget.checked;
-                            setPrismMountDirs((previous) => togglePrismMount(previous, dir, checked));
+                            setPrismMountDirs((previous) => togglePrismSelection(previous, dir, checked));
                           }}
                         />
                         <span>{dir}/</span>
@@ -703,6 +694,9 @@ function ServerRow({
   });
   const editBusy = updateBusy || restartBusy || mountMutation.isPending;
   const modsDisplay = formatMods(meta?.mods, activePrismMods(meta));
+  const sortedManagedMods = editForm.mods
+    .map((mod, index) => ({ mod, index }))
+    .sort((a, b) => compareModNames(modInputName(a.mod), modInputName(b.mod)));
 
   const statusClass = server.status === 'running' ? 'status-running' : server.status === 'stopped' ? 'status-stopped' : 'status-unknown';
   const typeClass = meta?.type ? `type-badge type-${meta.type}` : 'type-badge';
@@ -1001,7 +995,7 @@ function ServerRow({
                     <p className="muted">Uncheck a JAR to disable it for the next server start.</p>
                   </div>
                   <div className="mod-list prism-checklist" role="group" aria-label="Bundled Prism mods">
-                    {meta?.importedMods?.map((mod) => (
+                    {[...(meta?.importedMods ?? [])].sort(compareModNames).map((mod) => (
                       <label className="checkbox-row" key={mod}>
                         <input
                           type="checkbox"
@@ -1072,10 +1066,10 @@ function ServerRow({
                   {editForm.mods.length === 0 ? (
                     <p className="muted">No mods added yet.</p>
                   ) : (
-                    editForm.mods.map((mod, index) => (
+                    sortedManagedMods.map(({ mod, index }) => (
                       <div className="mod-row" key={`${mod.projectId}-${mod.fileId ?? 'latest'}-${index}`}>
                         <div className="mod-info">
-                          <div className="mod-name">{mod.name || `Project #${mod.projectId}`}</div>
+                          <div className="mod-name">{modInputName(mod)}</div>
                           <div className="mod-meta">
                             Project {mod.projectId}
                             {mod.fileId ? ` · File ${mod.fileId}` : ' · Latest file'}
@@ -1509,7 +1503,7 @@ function formatMods(mods: ModSpec[] = [], importedMods: string[] = []) {
   const names = [
     ...importedMods,
     ...mods.map((mod) => mod.name || (mod.curseforge?.projectId ? `#${mod.curseforge.projectId}` : 'mod')),
-  ];
+  ].sort(compareModNames);
   if (names.length === 0) {
     return { display: '—', title: '' };
   }
@@ -1547,6 +1541,10 @@ function modsFromMetadata(mods?: ModSpec[]): ModInput[] {
       } as ModInput;
     })
     .filter(Boolean) as ModInput[];
+}
+
+function modInputName(mod: ModInput) {
+  return mod.name || `Project #${mod.projectId}`;
 }
 
 function formatModInput(mod: ModInput) {

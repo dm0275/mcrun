@@ -49,8 +49,11 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 		"Test Pack/minecraft/journeymap/data/tile.png":        "client tile",
 		"Test Pack/minecraft/saves/local/level.dat":           "save",
 		"Test Pack/minecraft/screenshots/game.png":            "screenshot",
+		"Test Pack/minecraft/options.txt":                     "client options",
+		"Test Pack/minecraft/empty/":                          "",
 		"Test Pack/minecraft/example-pack/server/data.txt":    "custom server files",
-		"Test Pack/minecraft/example-pack/client/data.txt":    "unselected client files",
+		"Test Pack/minecraft/example-pack/client/data.txt":    "sibling files",
+		"Test Pack/minecraft/example-pack/server/empty/":      "",
 	})
 	preview := prismTestRequest(server, http.MethodPost, "/imports/prism", "application/zip", archive)
 	if preview.Code != http.StatusCreated {
@@ -70,7 +73,7 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	if pack.ForgeVersion != "47.4.10" || pack.ImageForgeVersion != "47.3.6" {
 		t.Fatalf("expected both Forge versions in preview: %s", preview.Body)
 	}
-	if strings.Join(pack.MountDirs, ",") != "config,customnpcs,defaultconfigs,example-pack,example-pack/client,example-pack/server,journeymap,journeymap/data,journeymap/server,kubejs,kubejs/server,limitless_vehicle,tacz" ||
+	if strings.Join(pack.MountDirs, ",") != "config,customnpcs,defaultconfigs,empty,example-pack,journeymap,kubejs,limitless_vehicle,tacz" ||
 		strings.Join(pack.DefaultMountDirs, ",") != "config,defaultconfigs,kubejs" {
 		t.Fatalf("unexpected folder choices: %s", preview.Body)
 	}
@@ -101,10 +104,10 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	if result := create("prism-test", aJar, []string{"screenshots"}); result.Code != http.StatusBadRequest {
 		t.Fatalf("unknown folder selection: %d %s", result.Code, result.Body)
 	}
-	if result := create("prism-test", aJar, []string{"journeymap", "journeymap/server"}); result.Code != http.StatusBadRequest {
-		t.Fatalf("overlapping folder selection: %d %s", result.Code, result.Body)
+	if result := create("prism-test", aJar, []string{"journeymap/server"}); result.Code != http.StatusBadRequest {
+		t.Fatalf("nested folder selection: %d %s", result.Code, result.Body)
 	}
-	folders := []string{"config", "defaultconfigs", "example-pack/server", "journeymap/server", "kubejs", "tacz"}
+	folders := []string{"config", "defaultconfigs", "empty", "example-pack", "journeymap", "kubejs", "tacz"}
 	if result := create("prism-test", aJar, folders); result.Code != http.StatusCreated || !strings.Contains(result.Body.String(), "starting") {
 		t.Fatalf("create: %d %s", result.Code, result.Body)
 	}
@@ -123,14 +126,22 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 		"kubejs/server/a.js":              "script",
 		"tacz/test.zip":                   "pack",
 		"journeymap/server/global.config": "server settings",
+		"journeymap/data/tile.png":        "client tile",
 		"example-pack/server/data.txt":    "custom server files",
+		"example-pack/client/data.txt":    "sibling files",
 	} {
 		data, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil || string(data) != content {
 			t.Fatalf("%s: got %q, err %v", name, data, err)
 		}
 	}
-	for _, name := range []string{"mods/b.jar", "mods/c.jar.disabled", "saves", "screenshots", "world/level.dat", "limitless_vehicle", "customnpcs", "journeymap/data", "example-pack/client"} {
+	for _, dir := range []string{"empty", "example-pack/server/empty"} {
+		info, err := os.Stat(filepath.Join(root, dir))
+		if err != nil || !info.IsDir() {
+			t.Fatalf("expected empty directory %s: %v", dir, err)
+		}
+	}
+	for _, name := range []string{"mods/b.jar", "mods/c.jar.disabled", "saves", "screenshots", "options.txt", "world/level.dat", "limitless_vehicle", "customnpcs"} {
 		if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
 			t.Fatalf("unexpected imported file %s: %v", name, err)
 		}
@@ -175,10 +186,13 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"forge-1.20.1", "/opt/minecraft/config", "/opt/minecraft/defaultconfigs", "/opt/minecraft/kubejs", "/opt/minecraft/journeymap/server", "/opt/minecraft/tacz", "JAVA_MAX_MEM=6G"} {
+	for _, want := range []string{"forge-1.20.1", "/opt/minecraft/config", "/opt/minecraft/defaultconfigs", "/opt/minecraft/kubejs", "/opt/minecraft/journeymap", "/opt/minecraft/tacz", "JAVA_MAX_MEM=6G"} {
 		if !strings.Contains(string(compose), want) {
 			t.Fatalf("missing %s in regenerated Compose:\n%s", want, compose)
 		}
+	}
+	if strings.Contains(string(compose), "/opt/minecraft/journeymap/server") {
+		t.Fatalf("nested directory was mounted separately:\n%s", compose)
 	}
 	calls, err := os.ReadFile(dockerCalls)
 	if err != nil || !strings.Contains(string(calls), "docker-compose-prism-test.yaml up -d") {
