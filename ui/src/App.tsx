@@ -37,6 +37,7 @@ interface UpdateServerInput {
   maxMemory?: string;
   minMemory?: string;
   mods?: ModInput[];
+  disabledPrismMods?: string[];
   enableRcon?: boolean;
   rconPort?: string;
   rconPassword?: string;
@@ -45,6 +46,7 @@ interface UpdateServerInput {
 interface EditFormState {
   maxMemory: string;
   mods: ModInput[];
+  disabledPrismMods: Set<string>;
   newMod: ModDraft;
   addError: string | null;
   enableRcon: boolean;
@@ -162,6 +164,7 @@ export default function App() {
         maxMemory: payload.maxMemory,
         minMemory: payload.minMemory ?? payload.maxMemory,
         curseForgeMods: payload.mods?.map(formatModInput),
+        disabledPrismMods: payload.disabledPrismMods,
         enableRcon: payload.enableRcon,
         rconPort: payload.rconPort,
         rconPassword: payload.rconPassword,
@@ -716,7 +719,7 @@ function ServerRow({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteInitiated, setDeleteInitiated] = useState(false);
   const [editForm, setEditForm] = useState<EditFormState>(() => buildEditFormState(meta));
-  const modsDisplay = formatMods(meta?.mods, meta?.importedMods);
+  const modsDisplay = formatMods(meta?.mods, activePrismMods(meta));
 
   const statusClass = server.status === 'running' ? 'status-running' : server.status === 'stopped' ? 'status-stopped' : 'status-unknown';
   const typeClass = meta?.type ? `type-badge type-${meta.type}` : 'type-badge';
@@ -822,6 +825,10 @@ function ServerRow({
     const modsList = editForm.mods;
     const modsChanged = modsList.map(formatModInput).join(',') !==
       modsFromMetadata(meta?.mods).map(formatModInput).join(',');
+    const disabledPrismMods = Array.from(editForm.disabledPrismMods);
+    const originalDisabled = new Set(meta?.disabledPrismMods);
+    const prismModsChanged = disabledPrismMods.length !== originalDisabled.size ||
+      disabledPrismMods.some((name) => !originalDisabled.has(name));
 
     // Reset pendingRestart at the start to ensure clean state for each update
     setPendingRestart(false);
@@ -833,6 +840,7 @@ function ServerRow({
           maxMemory: normalizedMax || undefined,
           minMemory: normalizedMax || undefined,
           mods: modsChanged ? modsList : undefined,
+          disabledPrismMods: prismModsChanged ? disabledPrismMods : undefined,
           enableRcon: editForm.enableRcon,
           rconPort: editForm.enableRcon ? editForm.rconPort.trim() || undefined : undefined,
           rconPassword: editForm.enableRcon ? editForm.rconPassword.trim() || undefined : undefined,
@@ -967,6 +975,33 @@ function ServerRow({
                   placeholder="3G"
                 />
               </label>
+              {Boolean(meta?.importedMods?.length) && (
+                <div className="mod-list-card">
+                  <div>
+                    <p className="mod-list-title">Bundled Prism mods</p>
+                    <p className="muted">Uncheck a JAR to disable it for the next server start.</p>
+                  </div>
+                  <div className="mod-list prism-checklist" role="group" aria-label="Bundled Prism mods">
+                    {meta?.importedMods?.map((mod) => (
+                      <label className="checkbox-row" key={mod}>
+                        <input
+                          type="checkbox"
+                          checked={!editForm.disabledPrismMods.has(mod)}
+                          disabled={updateBusy || restartBusy}
+                          onChange={(event) => {
+                            const disabled = !event.currentTarget.checked;
+                            setEditForm((prev) => ({
+                              ...prev,
+                              disabledPrismMods: togglePrismSelection(prev.disabledPrismMods, mod, disabled),
+                            }));
+                          }}
+                        />
+                        <span>{mod}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="mod-list-card">
                 <div className="mod-list-header">
                   <div>
@@ -1323,7 +1358,7 @@ function slugifyWorldName(name: string): string {
 function ServerDetailModal({ server, onClose }: { server: ServerInfo; onClose: () => void }) {
   const meta = server.metadata;
   const statusClass = server.status === 'running' ? 'status-running' : server.status === 'stopped' ? 'status-stopped' : 'status-unknown';
-  const modsDisplay = formatMods(meta?.mods, meta?.importedMods);
+  const modsDisplay = formatMods(meta?.mods, activePrismMods(meta));
   const [command, setCommand] = useState('');
   const [lastResponse, setLastResponse] = useState<string | null>(null);
 
@@ -1445,6 +1480,11 @@ function ServerDetailModal({ server, onClose }: { server: ServerInfo; onClose: (
 }
 
 const MOD_DISPLAY_LIMIT = 6;
+function activePrismMods(meta?: ServerMetadata) {
+  const disabled = new Set(meta?.disabledPrismMods);
+  return meta?.importedMods?.filter((mod) => !disabled.has(mod));
+}
+
 function formatMods(mods: ModSpec[] = [], importedMods: string[] = []) {
   const names = [
     ...importedMods,
@@ -1499,9 +1539,10 @@ function buildEditFormState(meta?: ServerMetadata): EditFormState {
   return {
     maxMemory: (meta?.maxMemory || meta?.minMemory || '').trim(),
     mods: modsFromMetadata(meta?.mods),
+    disabledPrismMods: new Set(meta?.disabledPrismMods),
     newMod: { projectId: '', fileId: '', version: '' },
     addError: null,
-    enableRcon: meta?.enableRcon ?? true,
+    enableRcon: meta?.enableRcon ?? false,
     rconPort: (meta?.rconPort || '25575').trim(),
     rconPassword: (meta?.rconPassword || 'minecraft').trim(),
   };

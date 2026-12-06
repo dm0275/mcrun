@@ -29,13 +29,14 @@ type Server struct {
 }
 
 type UpdateServerRequest struct {
-	MaxMemory        string      `json:"maxMemory"`
-	MinMemory        string      `json:"minMemory"`
-	Mods             []mods.Spec `json:"mods"`
-	CurseForgeAPIKey string      `json:"curseForgeApiKey"`
-	EnableRcon       *bool       `json:"enableRcon"`
-	RconPort         string      `json:"rconPort"`
-	RconPassword     string      `json:"rconPassword"`
+	MaxMemory         string      `json:"maxMemory"`
+	MinMemory         string      `json:"minMemory"`
+	Mods              []mods.Spec `json:"mods"`
+	DisabledPrismMods []string    `json:"disabledPrismMods"`
+	CurseForgeAPIKey  string      `json:"curseForgeApiKey"`
+	EnableRcon        *bool       `json:"enableRcon"`
+	RconPort          string      `json:"rconPort"`
+	RconPassword      string      `json:"rconPassword"`
 }
 
 // NewServer returns a configured API server listening on host:port.
@@ -500,13 +501,6 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 		return
 	}
 
-	if cfg.EnableRcon && strings.TrimSpace(cfg.RconPort) != "" {
-		if err := minecraft.EnsurePortAvailable(cfg.RconPort, cfg.WorldName); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-
 	if strings.TrimSpace(req.MaxMemory) != "" {
 		cfg.MaxMemory = req.MaxMemory
 	}
@@ -522,6 +516,12 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	if strings.TrimSpace(req.RconPassword) != "" {
 		cfg.RconPassword = req.RconPassword
 	}
+	if cfg.EnableRcon && strings.TrimSpace(cfg.RconPort) != "" {
+		if err := minecraft.EnsurePortAvailable(cfg.RconPort, cfg.WorldName); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	if req.Mods != nil {
 		cfg.Mods = make([]mods.Spec, 0, len(req.Mods))
 		for _, modSpec := range req.Mods {
@@ -532,7 +532,33 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 			}
 			cfg.Mods = append(cfg.Mods, modSpec)
 		}
+	}
 
+	var restorePrismMods func() error
+	if req.DisabledPrismMods != nil {
+		restorePrismMods, err = minecraft.SetDisabledPrismMods(cfg, req.DisabledPrismMods, meta.DisabledPrismMods)
+		if err != nil {
+			status := http.StatusConflict
+			if errors.Is(err, minecraft.ErrInvalidPrismModSelection) || errors.Is(err, minecraft.ErrOutsideDataDir) {
+				status = http.StatusBadRequest
+			}
+			writeError(w, status, err.Error())
+			return
+		}
+		defer func() {
+			if restorePrismMods != nil {
+				if err := restorePrismMods(); err != nil {
+					s.logger.Printf("failed to restore bundled mods: %v", err)
+				}
+			}
+		}()
+	}
+
+	if strings.TrimSpace(req.CurseForgeAPIKey) != "" {
+		cfg.CurseForgeAPIKey = strings.TrimSpace(req.CurseForgeAPIKey)
+	}
+
+	if req.Mods != nil {
 		if cfg.PrismForgeVersion == "" {
 			if err := os.RemoveAll(cfg.ModsDir); err != nil {
 				s.logger.Printf("failed to reset mods directory: %v", err)
@@ -545,13 +571,6 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 				return
 			}
 		}
-	}
-
-	if strings.TrimSpace(req.CurseForgeAPIKey) != "" {
-		cfg.CurseForgeAPIKey = strings.TrimSpace(req.CurseForgeAPIKey)
-	}
-
-	if req.Mods != nil {
 		if err := syncServerMods(cfg); err != nil {
 			s.logger.Printf("failed to sync mods: %v", err)
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -570,6 +589,7 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 		writeError(w, http.StatusInternalServerError, "failed to persist server metadata")
 		return
 	}
+	restorePrismMods = nil
 
 	updatedMeta, metaErr := minecraft.LoadServerMetadata(cfg.RootDir)
 	if metaErr != nil {

@@ -111,6 +111,7 @@ export interface ServerMetadata {
   minMemory?: string;
   mods?: ModSpec[];
   importedMods?: string[];
+  disabledPrismMods?: string[];
   prismForgeVersion?: string;
   enableRcon?: boolean;
   rconPort?: string;
@@ -160,6 +161,7 @@ export interface UpdateServerPayload {
   maxMemory?: string;
   minMemory?: string;
   curseForgeMods?: string[];
+  disabledPrismMods?: string[];
   enableRcon?: boolean;
   rconPort?: string;
   rconPassword?: string;
@@ -178,6 +180,9 @@ export function updateServer(payload: UpdateServerPayload) {
       source: 'curseforge',
       curseforge: parseModSpecifier(specifier),
     }));
+  }
+  if (payload.disabledPrismMods !== undefined) {
+    body.disabledPrismMods = payload.disabledPrismMods;
   }
   if (payload.enableRcon !== undefined) {
     body.enableRcon = payload.enableRcon;

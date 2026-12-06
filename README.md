@@ -279,6 +279,8 @@ Prism import creates a fresh world for **Minecraft 1.20.1 with Forge**. The defa
 
 ZIP uploads default to **2 GiB**. Set `MCRUN_PRISM_MAX_UPLOAD_MIB` to override the cap in MiB, such as `1024` for 1 GiB. Archives are checked against a separate 2 GiB expanded-size limit and 20,000-entry limit. Unused uploads expire after 30 minutes.
 
+For an imported server, open **Edit server config** and uncheck any JAR under **Bundled Prism mods**. Save and restart the server to apply the change. Recheck the JAR to restore it on the next start.
+
 ## Run the dashboard with Docker
 
 From the repo root, build and start the dashboard and API together:

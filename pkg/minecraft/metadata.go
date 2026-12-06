@@ -24,8 +24,9 @@ type ServerMetadata struct {
 	MountDirs         []string    `json:"mountDirs,omitempty"`
 	PrismForgeVersion string      `json:"prismForgeVersion,omitempty"`
 	ImportedMods      []string    `json:"importedMods,omitempty"`
+	DisabledPrismMods []string    `json:"disabledPrismMods,omitempty"`
 	Mods              []mods.Spec `json:"mods,omitempty"`
-	EnableRcon        bool        `json:"enableRcon,omitempty"`
+	EnableRcon        bool        `json:"enableRcon"`
 	RconPort          string      `json:"rconPort,omitempty"`
 	RconPassword      string      `json:"rconPassword,omitempty"`
 	CreatedAt         time.Time   `json:"createdAt"`
@@ -88,6 +89,10 @@ func LoadServerMetadata(rootDir string) (*ServerMetadata, error) {
 
 	var meta ServerMetadata
 	if err := json.Unmarshal(data, &meta); err != nil {
+		return nil, err
+	}
+	meta.DisabledPrismMods, err = loadDisabledPrismMods(rootDir, meta.ImportedMods)
+	if err != nil {
 		return nil, err
 	}
 
