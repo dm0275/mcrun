@@ -2,3 +2,8 @@ services:
   mcrun:
     build: !reset null
     image: ${MCRUN_DEPLOY_IMAGE:?Set the release tag with make deploy TAG=<version>}
+    ports: !override
+      - host_ip: ${MCRUN_BIND_IP:?Set MCRUN_BIND_IP to an IP address assigned to the Docker host}
+        published: "${MCRUN_WEB_PORT:-8080}"
+        target: 8080
+        protocol: tcp

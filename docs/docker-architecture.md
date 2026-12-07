@@ -21,10 +21,12 @@ Starting an existing Minecraft server reuses its Compose file. Run `make down` f
 
 The dashboard reads and writes data under `MCRUN_DIR`, which defaults to `~/.mcrun` on the host. The generated [Minecraft Compose file](../pkg/minecraft/minecraft.go) uses absolute paths from that directory for the world, mods, and configuration mounts.
 
-Docker resolves those paths on the daemon side. The dashboard Compose file therefore mounts the data directory at the same absolute path inside the dashboard container. On Docker Desktop for Mac, Docker Desktop shares that host path with its Linux VM. [Docker bind mounts](https://docs.docker.com/engine/storage/bind-mounts/#considerations-and-constraints)
+Docker resolves those paths on the daemon side. The dashboard Compose file therefore mounts the data directory at the same absolute path inside the dashboard container. When the daemon runs in a VM, the bind source must be available to the daemon inside that VM. [Docker bind mounts](https://docs.docker.com/engine/storage/bind-mounts/#considerations-and-constraints)
 
 ## Dashboard and RCON access
 
-The [dashboard Compose file](../compose.yaml) publishes the web port on `127.0.0.1` so it is reachable from the host by default. Treat dashboard access as Docker administration because the API can control the daemon through its socket. [Docker daemon security](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)
+The base Compose configuration publishes the web port on `127.0.0.1`. The published-image deployment binds to the Docker host address supplied in `MCRUN_BIND_IP`. Both use `MCRUN_WEB_PORT` to set the port. [Deployment instructions](../README.md#deploy-a-published-image)
+
+Treat dashboard access as Docker administration because the API can control the daemon through its socket. [Docker daemon security](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)
 
 When RCON is enabled, the dashboard connects to the server’s published RCON port through `host.docker.internal`. Set `MCRUN_RCON_HOST` to use a different address. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/#custom-dns-with-extra_hosts)

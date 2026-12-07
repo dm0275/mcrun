@@ -18,7 +18,7 @@ docker-push: ## Build and push the dashboard image for amd64 and arm64 (requires
 	docker buildx build --platform linux/amd64,linux/arm64 --tag "$(MCRUN_IMAGE):$(TAG)" --push .
 
 deploy: export MCRUN_DEPLOY_IMAGE = $(MCRUN_IMAGE):$(strip $(TAG))
-deploy: ## Pull and start a published dashboard image (requires TAG)
+deploy: ## Pull and start a published dashboard image (requires TAG and MCRUN_BIND_IP)
 	$(if $(strip $(TAG)),,$(error Usage: make deploy TAG=<version>))
 	$(COMPOSE) -f compose.yaml -f compose.deploy.yaml up -d --pull always mcrun
 

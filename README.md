@@ -27,14 +27,14 @@ Run `make` to list the available targets. Use `make build` to build the image, `
 
 ### Deploy a published image
 
-From the repository root on the Docker host, supply the release tag to pull and start the dashboard and API.
+From the repository root on the Docker host, supply the release tag and replace `YOUR_DOCKER_HOST_IP` with an IP address assigned to that host and reachable from your browser. The deploy configuration requires Docker Compose 2.24.4 or later. [Compose port overrides](https://docs.docker.com/desktop/features/vmm/performance-checks/compose-startup/)
 
 ```bash
-make deploy TAG=v0.6.0
+make deploy TAG=v0.6.0 MCRUN_BIND_IP=YOUR_DOCKER_HOST_IP
 make status
 ```
 
-The deployment uses the same `MCRUN_DIR`, `MCRUN_WEB_PORT`, and other Compose settings. Use `make deploy` with the desired release tag when upgrading or rolling back. If you previously started the dashboard with `docker run`, stop that container before starting the Compose deployment and reuse its data directory and web port.
+Open `http://<host-ip>:<web-port>` using the bind address and `MCRUN_WEB_PORT`, which defaults to `8080`. You can store `MCRUN_BIND_IP` in the repo's `.env` file for future deployments. The deployment uses the same `MCRUN_DIR` and other Compose settings. Use `make deploy` with the desired release tag when upgrading or rolling back. If you previously started the dashboard with `docker run`, stop that container before starting the Compose deployment and reuse its data directory and web port.
 
 ### Test the dashboard
 
