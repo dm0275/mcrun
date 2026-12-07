@@ -25,6 +25,17 @@ Open `http://localhost:8080` and use **New server** to provision a world or impo
 
 Run `make` to list the available targets. Use `make build` to build the image, `make restart` to restart the dashboard with its current image and settings, and `make rebuild` to apply source or Compose changes. Use `make logs` to follow logs or `make status` to check the container. `make stop` stops the dashboard and `make down` also removes its container. Manage Minecraft containers through the dashboard or the `mcrun` CLI. [Docker architecture](docs/docker-architecture.md)
 
+### Deploy a published image
+
+From the repository root on the Docker host, supply the release tag to pull and start the dashboard and API.
+
+```bash
+make deploy TAG=v0.6.0
+make status
+```
+
+The deployment uses the same `MCRUN_DIR`, `MCRUN_WEB_PORT`, and other Compose settings. Use `make deploy` with the desired release tag when upgrading or rolling back. If you previously started the dashboard with `docker run`, stop that container before starting the Compose deployment and reuse its data directory and web port.
+
 ### Test the dashboard
 
 From the repository root, install the UI dependencies and Chromium, then run the browser tests. The tests start Vite and mock the API in the browser. [Playwright browser setup](https://playwright.dev/docs/browsers)

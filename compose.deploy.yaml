@@ -1,0 +1,4 @@
+services:
+  mcrun:
+    build: !reset null
+    image: ${MCRUN_DEPLOY_IMAGE:?Set the release tag with make deploy TAG=<version>}
