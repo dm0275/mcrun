@@ -38,9 +38,9 @@ npm test
 
 ### Publish the dashboard image
 
-After the Go and frontend checks pass on a push to `main`, GitHub Actions publishes `dm0275/mcrun:main` and `dm0275/mcrun:sha-<full-commit-sha>` for Linux amd64 and arm64. Pull the commit tag to deploy a specific build. The publish job uses the `DOCKERUSERNAME` and `DOCKERTOKEN` repository secrets for Docker Hub. [Docker Hub access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/)
+A Docker release starts with a version bump in `build.gradle.kts`, for example from `0.5.0` to `0.6.0`. After that bump reaches `main` and the Go and frontend checks pass, GitHub Actions publishes `dm0275/mcrun:v0.6.0` for Linux amd64 and arm64 and points `dm0275/mcrun:latest` to the same image. Pin the version tag to control when a deployment upgrades. The publish job uses the `DOCKERUSERNAME` and `DOCKERTOKEN` repository secrets for Docker Hub. [Docker Hub access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/)
 
-To publish a tag manually from a workstation, sign in to Docker Hub and select a Buildx builder that supports both platforms. Set `MCRUN_IMAGE` to publish to a different repository. [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/)
+To push a specific tag manually from a workstation, sign in to Docker Hub and select a Buildx builder that supports both platforms. GitHub Actions manages the `latest` release tag. Set `MCRUN_IMAGE` to push to a different repository. [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/)
 
 ```bash
 docker login --username dm0275

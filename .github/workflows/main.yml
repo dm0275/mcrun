@@ -12,14 +12,35 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Detect a release version bump
+        id: release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if ! previous_tag=$(bash scripts/docker-release-tag.sh "$BEFORE_SHA"); then
+            echo "Could not compare the version before this push"
+            exit 1
+          fi
+          release_tag=$(bash scripts/docker-release-tag.sh HEAD)
+          if [[ -z "$previous_tag" || -z "$release_tag" || "$previous_tag" == "$release_tag" ]]; then
+            exit 0
+          fi
+          if [[ "$(printf '%s\n' "$previous_tag" "$release_tag" | sort -V | tail -n 1)" == "$release_tag" ]]; then
+            printf 'tag=%s\n' "$release_tag" >> "$GITHUB_OUTPUT"
+          fi
       - run: ./gradlew build
 
   frontend:
@@ -40,9 +61,14 @@ jobs:
       - run: npm run build
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.outputs.release_tag != ''
     needs: [build, frontend]
     runs-on: ubuntu-latest
+    concurrency:
+      group: mcrun-docker-release
+    env:
+      IMAGE: dm0275/mcrun
+      RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,12 +80,33 @@ jobs:
         with:
           username: ${{ secrets.DOCKERUSERNAME }}
           password: ${{ secrets.DOCKERTOKEN }}
-      - name: Build and push the dashboard image
+      - name: Check release and existing image
+        id: release
+        run: |
+          git fetch --no-tags origin refs/heads/main
+          if [[ "$(bash scripts/docker-release-tag.sh FETCH_HEAD)" != "$RELEASE_TAG" ]]; then
+            echo "Version $RELEASE_TAG has been superseded on main"
+            exit 0
+          fi
+
+          printf 'current=true\n' >> "$GITHUB_OUTPUT"
+          if result=$(docker buildx imagetools inspect "$IMAGE:$RELEASE_TAG" 2>&1); then
+            printf 'exists=true\n' >> "$GITHUB_OUTPUT"
+          elif [[ "$result" != *"not found"* ]]; then
+            printf '%s\n' "$result" >&2
+            exit 1
+          fi
+      - name: Build and push the versioned dashboard image
+        if: steps.release.outputs.current == 'true' && steps.release.outputs.exists != 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            dm0275/mcrun:main
-            dm0275/mcrun:sha-${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ env.RELEASE_TAG }}
+          labels: |
+            org.opencontainers.image.version=${{ env.RELEASE_TAG }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Point latest at the release image
+        if: steps.release.outputs.current == 'true'
+        run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$RELEASE_TAG"
