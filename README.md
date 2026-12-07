@@ -25,6 +25,28 @@ Open `http://localhost:8080` and use **New server** to provision a world or impo
 
 Run `make` to list the available targets. Use `make build` to build the image, `make restart` to restart the dashboard with its current image and settings, and `make rebuild` to apply source or Compose changes. Use `make logs` to follow logs or `make status` to check the container. `make stop` stops the dashboard and `make down` also removes its container. Manage Minecraft containers through the dashboard or the `mcrun` CLI. [Docker architecture](docs/docker-architecture.md)
 
+### Test the dashboard
+
+From the repository root, install the UI dependencies and Chromium, then run the browser tests. The tests start Vite and mock the API in the browser. [Playwright browser setup](https://playwright.dev/docs/browsers)
+
+```bash
+cd ui
+npm ci
+npx playwright install chromium
+npm test
+```
+
+### Publish the dashboard image
+
+After the Go and frontend checks pass on a push to `main`, GitHub Actions publishes `dm0275/mcrun:main` and `dm0275/mcrun:sha-<full-commit-sha>` for Linux amd64 and arm64. Pull the commit tag to deploy a specific build. The publish job uses the `DOCKERUSERNAME` and `DOCKERTOKEN` repository secrets for Docker Hub. [Docker Hub access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/)
+
+To publish a tag manually from a workstation, sign in to Docker Hub and select a Buildx builder that supports both platforms. Set `MCRUN_IMAGE` to publish to a different repository. [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/)
+
+```bash
+docker login --username dm0275
+make docker-push TAG=v0.6.0
+```
+
 ## Use the CLI
 
 Download the binary for your operating system and architecture and save it as `mcrun`. With Docker running, make the binary executable and start a server. [mcrun releases](https://github.com/dm0275/mcrun/releases)

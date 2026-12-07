@@ -1,8 +1,10 @@
 .DEFAULT_GOAL := help
 
 COMPOSE ?= docker compose
+MCRUN_IMAGE ?= dm0275/mcrun
+TAG ?=
 
-.PHONY: help build up restart rebuild stop down logs status
+.PHONY: help build docker-push up restart rebuild stop down logs status
 
 help: ## List available targets
 	@printf 'Available targets\n\n'
@@ -10,6 +12,10 @@ help: ## List available targets
 
 build: ## Build the dashboard image
 	$(COMPOSE) build mcrun
+
+docker-push: ## Build and push the dashboard image for amd64 and arm64 (requires TAG)
+	@test -n "$(TAG)" || { printf '%s\n' 'Usage: make docker-push TAG=<version>'; exit 1; }
+	docker buildx build --platform linux/amd64,linux/arm64 --tag "$(MCRUN_IMAGE):$(TAG)" --push .
 
 up: ## Start the dashboard in the background
 	$(COMPOSE) up -d mcrun
