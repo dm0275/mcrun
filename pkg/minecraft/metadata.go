@@ -22,6 +22,7 @@ type ServerMetadata struct {
 	MaxMemory         string      `json:"maxMemory,omitempty"`
 	MinMemory         string      `json:"minMemory,omitempty"`
 	MountDirs         []string    `json:"mountDirs,omitempty"`
+	ShowInLANGames    *bool       `json:"showInLanGames,omitempty"`
 	PrismForgeVersion string      `json:"prismForgeVersion,omitempty"`
 	ImportedMods      []string    `json:"importedMods,omitempty"`
 	DisabledPrismMods []string    `json:"disabledPrismMods,omitempty"`
@@ -50,6 +51,7 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 		MaxMemory:         cfg.MaxMemory,
 		MinMemory:         cfg.MinMemory,
 		MountDirs:         cfg.MountDirs,
+		ShowInLANGames:    cfg.ShowInLANGames,
 		PrismForgeVersion: cfg.PrismForgeVersion,
 		ImportedMods:      cfg.ImportedMods,
 		Mods:              cfg.Mods,
@@ -64,9 +66,16 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 
 	if existing, err := LoadServerMetadata(cfg.RootDir); err == nil {
 		meta.CreatedAt = existing.CreatedAt
+		if meta.ShowInLANGames == nil {
+			meta.ShowInLANGames = existing.ShowInLANGames
+		}
 	}
 
-	return saveMetadata(metaPath, meta)
+	if err := saveMetadata(metaPath, meta); err != nil {
+		return err
+	}
+	cfg.ShowInLANGames = meta.ShowInLANGames
+	return nil
 }
 
 func saveMetadata(filename string, meta *ServerMetadata) error {

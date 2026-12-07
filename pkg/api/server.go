@@ -73,6 +73,7 @@ func newServer(host string, port int, ui fs.FS) *Server {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.handleHealth)
+	mux.HandleFunc("/capabilities", s.handleCapabilities)
 	mux.HandleFunc("/servers", s.handleServers)
 	mux.HandleFunc("/servers/", s.handleServerByName)
 	mux.HandleFunc("/imports/prism", s.handlePrismUpload)
@@ -152,6 +153,14 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
+func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"lanDiscovery": minecraft.LANDiscoveryAvailable()})
+}
+
 func (s *Server) handleServers(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -198,6 +207,10 @@ func (s *Server) handleServerByName(w http.ResponseWriter, r *http.Request) {
 	}
 
 	action := parts[1]
+	if len(parts) == 2 && action == "lan-discovery" {
+		s.handleLANDiscovery(w, r, worldName)
+		return
+	}
 	if len(parts) == 2 && action == "mounts" {
 		s.handleAddMount(w, r, worldName)
 		return
@@ -367,6 +380,11 @@ func (s *Server) handleListServers(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleStopServer(w http.ResponseWriter, r *http.Request, worldName string) {
 	defer r.Body.Close()
+	unlock := s.lockProvisioning(w)
+	if unlock == nil {
+		return
+	}
+	defer unlock()
 
 	cfg := minecraft.NewMinecraftConfig()
 	cfg.WorldName = worldName
@@ -391,6 +409,41 @@ func (s *Server) handleStopServer(w http.ResponseWriter, r *http.Request, worldN
 		"worldName": worldName,
 		"status":    "stopping",
 	})
+}
+
+func (s *Server) handleLANDiscovery(w http.ResponseWriter, r *http.Request, worldName string) {
+	if r.Method != http.MethodPatch {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	defer r.Body.Close()
+	var request struct {
+		ShowInLANGames *bool `json:"showInLanGames"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&request); err != nil || request.ShowInLANGames == nil {
+		writeError(w, http.StatusBadRequest, "showInLanGames must be a boolean")
+		return
+	}
+	unlock := s.lockProvisioning(w)
+	if unlock == nil {
+		return
+	}
+	defer unlock()
+	enabled := *request.ShowInLANGames
+	if err := minecraft.SetWorldLANDiscovery(worldName, enabled); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			writeError(w, http.StatusNotFound, fmt.Sprintf("server %s not found", worldName))
+			return
+		}
+		if errors.Is(err, minecraft.ErrUnsafeCompose) || errors.Is(err, minecraft.ErrOutsideDataDir) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.logger.Printf("failed to update LAN discovery: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to update LAN discovery")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"showInLanGames": enabled})
 }
 
 func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request, worldName string) {

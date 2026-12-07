@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"runtime"
+
 	"github.com/dm0275/mcrun/cmd/api"
 	"github.com/dm0275/mcrun/cmd/fabric"
 	"github.com/dm0275/mcrun/cmd/forge"
@@ -26,6 +28,9 @@ func NewCLI() *MinecraftRunCLI {
 	minecraftRunCLI.rootCmd.AddCommand(NewVersionCmd())
 	minecraftRunCLI.rootCmd.AddCommand(servers.NewServersCmd())
 	minecraftRunCLI.rootCmd.AddCommand(api.NewAPICmd())
+	if runtime.GOOS == "linux" {
+		minecraftRunCLI.rootCmd.AddCommand(newAdvertiseLANCmd())
+	}
 
 	minecraftRunCLI.rootCmd.CompletionOptions.DisableDefaultCmd = true
 

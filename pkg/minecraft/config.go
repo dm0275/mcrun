@@ -1,6 +1,7 @@
 package minecraft
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ type MinecraftConfig struct {
 	McRunDir          string
 	ServerConfigFile  string
 	LocalServerConfig bool
+	ShowInLANGames    *bool
 	MountDirs         []string
 	PrismForgeVersion string
 	ImportedMods      []string
@@ -129,6 +131,29 @@ func SetupDirectories(mcconfig *MinecraftConfig) error {
 	for _, dir := range []string{mcconfig.WorldDir, mcconfig.ModsDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("create server directory: %w", err)
+		}
+	}
+	return nil
+}
+
+func (cfg *MinecraftConfig) prepareMountSources() error {
+	for _, dir := range []string{cfg.WorldDir, cfg.ModsDir} {
+		if err := giveMinecraftOwnership(cfg.RootDir, dir, false); err != nil {
+			return err
+		}
+	}
+	if cfg.LocalServerConfig {
+		if err := giveMinecraftOwnership(cfg.RootDir, cfg.ServerConfigFile, false); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	for _, dir := range cfg.MountDirs {
+		source := filepath.Join(cfg.RootDir, filepath.FromSlash(dir))
+		if err := os.MkdirAll(source, 0o755); err != nil {
+			return fmt.Errorf("create mount directory: %w", err)
+		}
+		if err := giveMinecraftOwnership(cfg.RootDir, source, true); err != nil {
+			return err
 		}
 	}
 	return nil

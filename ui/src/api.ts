@@ -14,6 +14,7 @@ export interface CreateServerPayload {
   prismImportId?: string;
   prismMods?: string[];
   prismMountDirs?: string[];
+  showInLanGames?: boolean;
   enableRcon?: boolean;
   rconPort?: string;
   rconPassword?: string;
@@ -61,6 +62,7 @@ export function createServer(payload: CreateServerPayload) {
     prismImportId: payload.prismImportId,
     prismMods: payload.prismMods,
     prismMountDirs: payload.prismMountDirs,
+    showInLanGames: payload.showInLanGames,
     enableRcon: payload.enableRcon,
     rconPort: payload.rconPort,
     rconPassword: payload.rconPassword,
@@ -110,6 +112,7 @@ export interface ServerMetadata {
   maxMemory?: string;
   minMemory?: string;
   mountDirs?: string[];
+  showInLanGames?: boolean;
   mods?: ModSpec[];
   importedMods?: string[];
   disabledPrismMods?: string[];
@@ -137,6 +140,17 @@ export interface ModSpec {
 
 export function listServers() {
   return request<ServerInfo[]>(`/servers`);
+}
+
+export function getCapabilities() {
+  return request<{ lanDiscovery: boolean }>('/capabilities');
+}
+
+export function setLANDiscovery(worldName: string, showInLanGames: boolean) {
+  return request<{ showInLanGames: boolean }>(`/servers/${encodeURIComponent(worldName)}/lan-discovery`, {
+    method: 'PATCH',
+    body: JSON.stringify({ showInLanGames }),
+  });
 }
 
 export function addServerMount(worldName: string, path: string, archive?: File) {

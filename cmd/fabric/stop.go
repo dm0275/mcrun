@@ -14,6 +14,9 @@ func NewFabricStopCmd() *cobra.Command {
 		Short: "Shut down the Minecraft Fabric server instance.",
 		Run: func(cmd *cobra.Command, args []string) {
 			fmt.Println(fmt.Sprintf("Stopping fabric server: %s", mcConfig.WorldName))
+			unlock, err := minecraft.LockProvisioning()
+			utils.CheckErr(err)
+			defer unlock()
 
 			// Get Compose file
 			composeFile, err := minecraft.GetComposeFile(mcConfig)

@@ -7,6 +7,7 @@ import {
   createServer,
   deleteServer,
   discardPrismImport,
+  getCapabilities,
   listServers,
   ModSpec,
   ServerInfo,
@@ -16,6 +17,7 @@ import {
   startServer,
   stopServer,
   sendRconCommand,
+  setLANDiscovery,
   uploadPrismZip,
 } from './api';
 import './App.css';
@@ -28,6 +30,7 @@ interface CreateFormState {
   port: string;
   seed: string;
   mods: string;
+  showInLanGames: boolean;
   enableRcon: boolean;
   rconPort: string;
   rconPassword: string;
@@ -76,6 +79,7 @@ const initialCreateState: CreateFormState = {
   port: '',
   seed: '',
   mods: '',
+  showInLanGames: true,
   enableRcon: true,
   rconPort: '',
   rconPassword: 'minecraft',
@@ -117,6 +121,14 @@ export default function App() {
   const prism = prismUpload.data;
   const visibleMountDirs = prism?.mountDirs.filter((dir) => dir.toLowerCase().includes(folderFilter.trim().toLowerCase())) ?? [];
 
+  const { data: capabilities } = useQuery({
+    queryKey: ['capabilities'],
+    queryFn: getCapabilities,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const lanDiscoveryAvailable = capabilities?.lanDiscovery === true;
+
   const createMutation = useMutation({
     mutationFn: () =>
       createServer({
@@ -131,6 +143,7 @@ export default function App() {
         prismImportId: prism?.id,
         prismMods: prism ? Array.from(prismMods) : undefined,
         prismMountDirs: prism ? Array.from(prismMountDirs) : undefined,
+        showInLanGames: lanDiscoveryAvailable ? createForm.showInLanGames : undefined,
         enableRcon: createForm.enableRcon,
         rconPort: createForm.enableRcon ? createForm.rconPort.trim() || undefined : undefined,
         rconPassword: createForm.rconPassword.trim() || undefined,
@@ -437,6 +450,17 @@ export default function App() {
               />
             </label>
 
+            {lanDiscoveryAvailable && (
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={createForm.showInLanGames}
+                  onChange={(e) => setCreateForm({ ...createForm, showInLanGames: e.target.checked })}
+                />
+                Show in LAN Games
+              </label>
+            )}
+
             <div className="inline-fields">
               <label className="checkbox-row">
                 <input
@@ -545,6 +569,7 @@ export default function App() {
           <ServerWorkspace
             key={server.worldName}
             server={server}
+            lanDiscoveryAvailable={lanDiscoveryAvailable}
             onStart={() => startMutation.mutate(server.worldName)}
             onStop={() => stopMutation.mutate(server.worldName)}
             onDelete={() => deleteMutation.mutate(server.worldName)}
@@ -618,6 +643,7 @@ export default function App() {
 }
 
 interface ServerWorkspaceProps {
+  lanDiscoveryAvailable: boolean;
   server: ServerInfo;
   onStart: () => void;
   onStop: () => void;
@@ -652,6 +678,7 @@ type EditTab = (typeof editTabs)[number]['id'];
 
 function ServerWorkspace({
   server,
+  lanDiscoveryAvailable,
   onStart,
   onStop,
   onDelete,
@@ -673,6 +700,16 @@ function ServerWorkspace({
   rconConflict,
 }: ServerWorkspaceProps) {
   const meta: ServerMetadata | undefined = server.metadata;
+  const lanMutation = useMutation({
+    mutationFn: (enabled: boolean) => setLANDiscovery(server.worldName, enabled),
+    onSuccess: ({ showInLanGames }) => {
+      queryClient.setQueryData<ServerInfo[]>(['servers'], (servers) => servers?.map((item) =>
+        item.worldName === server.worldName && item.metadata
+          ? { ...item, metadata: { ...item.metadata, showInLanGames } }
+          : item,
+      ));
+    },
+  });
   const [section, setSection] = useState<(typeof workspaceSections)[number]>('Overview');
   const [isEditing, setIsEditing] = useState(false);
   const [editTab, setEditTab] = useState<EditTab>('settings');
@@ -941,11 +978,25 @@ function ServerWorkspace({
           )}
           {section === 'Console' && <ServerConsole server={server} />}
           {section === 'Settings' && (
-            <dl className="world-facts">
-              <div><dt>Max memory</dt><dd>{meta?.maxMemory || '—'}</dd></div>
-              <div><dt>RCON</dt><dd>{meta?.enableRcon ? 'Enabled' : 'Disabled'}</dd></div>
-              {meta?.enableRcon && <div><dt>RCON port</dt><dd><code>{meta.rconPort || '25575'}</code></dd></div>}
-            </dl>
+            <>
+              <dl className="world-facts">
+                <div><dt>Max memory</dt><dd>{meta?.maxMemory || '—'}</dd></div>
+                <div><dt>RCON</dt><dd>{meta?.enableRcon ? 'Enabled' : 'Disabled'}</dd></div>
+                {meta?.enableRcon && <div><dt>RCON port</dt><dd><code>{meta.rconPort || '25575'}</code></dd></div>}
+              </dl>
+              {lanDiscoveryAvailable && meta && server.hasCompose && (
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={meta.showInLanGames ?? true}
+                    disabled={lanMutation.isPending || lifecycleBusy || deleteBusy}
+                    onChange={(event) => lanMutation.mutate(event.target.checked)}
+                  />
+                  Show in LAN Games
+                </label>
+              )}
+              {lanMutation.error && <p role="alert" className="workspace-alert">{lanMutation.error.message}</p>}
+            </>
           )}
         </div>
       </section>

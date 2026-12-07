@@ -79,6 +79,20 @@ Use the CLI to see which worlds exist under the mcrun home directory:
 
 The CLI and API share the same server inventory. The list shows each world's runtime status, type, version, mod count, Compose status, and filesystem path when that information is available.
 
+## LAN discovery on Linux
+
+Compose LAN discovery is supported only on native Linux Docker Engine. It defaults to off. To enable it, add this to the deployment's `.env` file before starting or redeploying the dashboard.
+
+```dotenv
+MCRUN_LAN_DISCOVERY=compose
+```
+
+Once enabled, **Show in LAN Games** is checked by default for each world. Start a world through mcrun and open **Multiplayer** from a Minecraft Java client on the same LAN. The world appears after its published game port answers a Minecraft status request. Change the setting under the world's **Settings** to start or stop its announcer while the game keeps running.
+
+On a published-image deployment, the announcer uses `MCRUN_BIND_IP` by default. Set `MCRUN_LAN_IP` to choose a different IPv4 address on the Docker host. A source build uses the host's default IPv4 route unless `MCRUN_LAN_IP` is set. To turn discovery off for the deployment, remove `MCRUN_LAN_DISCOVERY` or set it to `off`. After redeploying the dashboard with updated settings, restart the affected worlds through mcrun.
+
+The announcer runs as a host-networked service in the world's Compose project. mcrun supplies the service definition at runtime and stores the world's preference in its metadata. The dashboard offers the setting on supported Linux hosts. [Docker host networking](https://docs.docker.com/engine/network/drivers/host/)
+
 ## HTTP API
 
 The Docker dashboard serves the API on the same port under `/api`. For example, list your servers with `curl http://localhost:8080/api/servers`.

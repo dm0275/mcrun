@@ -24,6 +24,7 @@ type CreateServerRequest struct {
 	GameMode          string      `json:"gameMode"`
 	EnableCmdBlock    *bool       `json:"enableCmdBlock"`
 	LocalServerConfig *bool       `json:"localServerConfig"`
+	ShowInLANGames    *bool       `json:"showInLanGames"`
 	MountDirs         []string    `json:"mountDirs"`
 	Mods              []mods.Spec `json:"mods"`
 	CurseForgeAPIKey  string      `json:"curseForgeApiKey"`
@@ -62,6 +63,7 @@ func (r CreateServerRequest) ToMinecraftConfig() (*minecraft.MinecraftConfig, er
 	}
 
 	cfg.WorldName = worldName
+	cfg.ShowInLANGames = r.ShowInLANGames
 
 	if strings.TrimSpace(r.Version) != "" {
 		cfg.Version = r.Version
