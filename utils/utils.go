@@ -3,7 +3,6 @@ package utils
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -18,7 +17,6 @@ type ExecConfig struct {
 	Args        []string
 	WorkingDir  string
 	Environment map[string]string
-	Stdin       io.Reader
 }
 
 func CheckErr(err error) {
@@ -33,7 +31,6 @@ func Exec(config ExecConfig) (string, error) {
 	var output = &bytes.Buffer{}
 	cmd.Stdout = output
 	cmd.Stderr = output
-	cmd.Stdin = config.Stdin
 
 	if config.WorkingDir != "" {
 		cmd.Dir = config.WorkingDir

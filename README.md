@@ -87,11 +87,11 @@ Compose LAN discovery is supported only on native Linux Docker Engine. It defaul
 MCRUN_LAN_DISCOVERY=compose
 ```
 
-Once enabled, **Show in LAN Games** is checked by default for each world. Start a world through mcrun and open **Multiplayer** from a Minecraft Java client on the same LAN. The world appears after its published game port answers a Minecraft status request. Change the setting under the world's **Settings** to start or stop its announcer while the game keeps running.
+Once enabled, **Show in LAN Games** is checked by default for each world. Start a world through mcrun and open **Multiplayer** from a Minecraft Java client on the same LAN. The world appears after its published game port answers a Minecraft status request. Change the setting under the world's **Settings** to show or hide the world while the game keeps running.
 
-On a published-image deployment, the announcer uses `MCRUN_BIND_IP` by default. Set `MCRUN_LAN_IP` to choose a different IPv4 address on the Docker host. A source build uses the host's default IPv4 route unless `MCRUN_LAN_IP` is set. To turn discovery off for the deployment, remove `MCRUN_LAN_DISCOVERY` or set it to `off`. After redeploying the dashboard with updated settings, restart the affected worlds through mcrun.
+On a published-image deployment, the announcer uses `MCRUN_BIND_IP` by default. Set `MCRUN_LAN_IP` to choose a different IPv4 address on the Docker host. A source build uses the host's default IPv4 route unless `MCRUN_LAN_IP` is set. To turn discovery off for the deployment, remove `MCRUN_LAN_DISCOVERY` or set it to `off`, then rerun `make deploy` or `make rebuild`.
 
-The announcer runs as a host-networked service in the world's Compose project. mcrun supplies the service definition at runtime and stores the world's preference in its metadata. The dashboard offers the setting on supported Linux hosts. [Docker host networking](https://docs.docker.com/engine/network/drivers/host/)
+`make deploy`, `make up`, and `make rebuild` manage one host-networked `mcrun-lan-announcer` container alongside the dashboard. It reads the dashboard's world inventory and staggers announcements across the ready ports. Each world stores its own discovery preference. On upgrade, the dashboard retires the old per-world announcers before serving the shared inventory. [Docker host networking](https://docs.docker.com/engine/network/drivers/host/)
 
 ## HTTP API
 

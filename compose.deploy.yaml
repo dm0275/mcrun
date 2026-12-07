@@ -2,11 +2,14 @@ services:
   mcrun:
     build: !reset null
     image: ${MCRUN_DEPLOY_IMAGE:?Set the release tag with make deploy TAG=<version>}
-    environment:
-      MCRUN_LAN_IP: ${MCRUN_LAN_IP:-${MCRUN_BIND_IP}}
-      MCRUN_ANNOUNCER_IMAGE: ${MCRUN_DEPLOY_IMAGE}
     ports: !override
       - host_ip: ${MCRUN_BIND_IP:?Set MCRUN_BIND_IP to an IP address assigned to the Docker host}
         published: "${MCRUN_WEB_PORT:-8080}"
         target: 8080
         protocol: tcp
+
+  _lan-announcer:
+    image: ${MCRUN_DEPLOY_IMAGE}
+    environment:
+      MCRUN_LAN_IP: ${MCRUN_LAN_IP:-${MCRUN_BIND_IP}}
+      MCRUN_LAN_INVENTORY_HOST: ${MCRUN_BIND_IP}

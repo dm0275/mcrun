@@ -5,8 +5,52 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"reflect"
 	"testing"
+	"time"
 )
+
+func TestLANAnnouncerSharesPacedSocketAcrossWorlds(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+	defer cancel()
+	var polls int
+	var initial []int
+	var lastSend time.Time
+	var updated []int
+	err := runLANAnnouncements(ctx, "192.0.2.10", func(context.Context) ([]LANWorld, error) {
+		polls++
+		if polls == 1 {
+			return []LANWorld{{Name: "second", Port: 25566}, {Name: "first", Port: 25565},
+				{Name: "another-interface", Port: 25567, HostIP: "192.0.2.11"}}, nil
+		}
+		return []LANWorld{{Name: "second", Port: 25566}, {Name: "new", Port: 25568}}, nil
+	}, func(context.Context, string, int) bool {
+		return true
+	}, func(world LANWorld) error {
+		if !lastSend.IsZero() && time.Since(lastSend) < lanSendSpacing {
+			t.Errorf("broadcasts less than %v apart", lanSendSpacing)
+		}
+		lastSend = time.Now()
+		if polls == 1 {
+			initial = append(initial, world.Port)
+		} else {
+			updated = append(updated, world.Port)
+			if len(updated) == 2 {
+				cancel()
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(initial) < 2 || !reflect.DeepEqual(initial[:2], []int{25565, 25566}) {
+		t.Fatalf("initial broadcasts = %v", initial)
+	}
+	if !reflect.DeepEqual(updated, []int{25566, 25568}) && !reflect.DeepEqual(updated, []int{25568, 25566}) {
+		t.Fatalf("broadcasts after inventory refresh = %v", updated)
+	}
+}
 
 func TestIPv4Broadcast(t *testing.T) {
 	for _, test := range []struct{ cidr, want string }{

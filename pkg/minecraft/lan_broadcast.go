@@ -8,13 +8,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
+	"net/http"
+	"sort"
 	"strconv"
 	"syscall"
 	"time"
 )
 
-const lanDiscoveryPort = 4445
+const (
+	lanDiscoveryPort     = 4445
+	lanInventoryInterval = 3 * time.Second
+	lanSendSpacing       = 750 * time.Millisecond
+	lanWorldInterval     = 1500 * time.Millisecond
+)
 
 // AdvertiseLAN announces one Minecraft world while it answers status requests.
 func AdvertiseLAN(ctx context.Context, world, bindIP string, port int) error {
@@ -24,6 +32,36 @@ func AdvertiseLAN(ctx context.Context, world, bindIP string, port int) error {
 	if port < 1 || port > maxTCPPort {
 		return fmt.Errorf("invalid game port %d", port)
 	}
+	return announceLAN(ctx, bindIP, func(context.Context) ([]LANWorld, error) {
+		return []LANWorld{{Name: world, Port: port}}, nil
+	})
+}
+
+// AdvertiseLANInventory announces the current worlds from a dashboard's LAN inventory.
+func AdvertiseLANInventory(ctx context.Context, inventoryURL, bindIP string) error {
+	client := &http.Client{Timeout: 3 * time.Second}
+	return announceLAN(ctx, bindIP, func(ctx context.Context) ([]LANWorld, error) {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, inventoryURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			return nil, err
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("LAN inventory returned HTTP %d", response.StatusCode)
+		}
+		var worlds []LANWorld
+		if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&worlds); err != nil {
+			return nil, fmt.Errorf("decode LAN inventory: %w", err)
+		}
+		return worlds, nil
+	})
+}
+
+func announceLAN(ctx context.Context, bindIP string, inventory func(context.Context) ([]LANWorld, error)) error {
 	source, broadcast, err := lanAddresses(bindIP)
 	if err != nil {
 		return err
@@ -43,26 +81,94 @@ func AdvertiseLAN(ctx context.Context, world, bindIP string, port int) error {
 	}
 	defer udp.Close()
 	destination := &net.UDPAddr{IP: broadcast, Port: lanDiscoveryPort}
-	packet := []byte(fmt.Sprintf("[MOTD]%s[/MOTD][AD]%d[/AD]", world, port))
-	timer := time.NewTicker(1500 * time.Millisecond)
-	defer timer.Stop()
-	for ctx.Err() == nil {
-		if minecraftStatus(ctx, source.String(), port) && ctx.Err() == nil {
-			if _, err := udp.WriteTo(packet, destination); err != nil {
-				return fmt.Errorf("broadcast LAN announcement: %w", err)
-			}
+	return runLANAnnouncements(ctx, source.String(), inventory, minecraftStatus, func(world LANWorld) error {
+		packet := []byte(fmt.Sprintf("[MOTD]%s[/MOTD][AD]%d[/AD]", world.Name, world.Port))
+		if err := udp.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+			return err
 		}
+		if _, err := udp.WriteTo(packet, destination); err != nil {
+			return fmt.Errorf("broadcast LAN announcement: %w", err)
+		}
+		return nil
+	})
+}
+
+func runLANAnnouncements(ctx context.Context, source string, inventory func(context.Context) ([]LANWorld, error),
+	ready func(context.Context, string, int) bool, send func(LANWorld) error) error {
+	var worlds []LANWorld
+	var inventoryFailed bool
+	var lastPort int
+	active := make(map[LANWorld]bool)
+	poll := time.NewTimer(0)
+	defer poll.Stop()
+	broadcast := time.NewTimer(lanSendSpacing)
+	defer broadcast.Stop()
+	for {
 		select {
 		case <-ctx.Done():
-		case <-timer.C:
+			return nil
+		case <-poll.C:
+			fetched, err := inventory(ctx)
+			if err != nil {
+				if !inventoryFailed && ctx.Err() == nil {
+					log.Printf("LAN inventory unavailable: %v", err)
+				}
+				fetched = nil
+			}
+			inventoryFailed = err != nil
+			worlds = lanWorldsForAddress(fetched, source)
+			for world := range active {
+				i := sort.Search(len(worlds), func(i int) bool { return worlds[i].Port >= world.Port })
+				if i == len(worlds) || worlds[i] != world {
+					log.Printf("Stopped advertising %s on port %d", world.Name, world.Port)
+					delete(active, world)
+				}
+			}
+			poll.Reset(lanInventoryInterval)
+		case <-broadcast.C:
+			if len(worlds) == 0 {
+				broadcast.Reset(lanSendSpacing)
+				continue
+			}
+			index := sort.Search(len(worlds), func(i int) bool { return worlds[i].Port > lastPort })
+			world := worlds[index%len(worlds)]
+			lastPort = world.Port
+			if ready(ctx, source, world.Port) && ctx.Err() == nil {
+				if err := send(world); err != nil {
+					return err
+				}
+				if !active[world] {
+					log.Printf("Advertising %s on port %d", world.Name, world.Port)
+					active[world] = true
+				}
+			} else if active[world] {
+				log.Printf("Stopped advertising %s on port %d", world.Name, world.Port)
+				delete(active, world)
+			}
+			broadcast.Reset(max(lanSendSpacing, lanWorldInterval/time.Duration(len(worlds))))
 		}
 	}
-	return nil
+}
+
+func lanWorldsForAddress(inventory []LANWorld, source string) []LANWorld {
+	worlds := make([]LANWorld, 0, len(inventory))
+	seen := make(map[int]bool)
+	for _, world := range inventory {
+		if world.HostIP != "" && world.HostIP != source || world.Port < 1 || world.Port > maxTCPPort ||
+			seen[world.Port] || ValidateWorldName(world.Name) != nil {
+			continue
+		}
+		seen[world.Port] = true
+		world.HostIP = ""
+		worlds = append(worlds, world)
+	}
+	sort.Slice(worlds, func(i, j int) bool { return worlds[i].Port < worlds[j].Port })
+	return worlds
 }
 
 func lanAddresses(bindIP string) (net.IP, net.IP, error) {
 	source := net.ParseIP(bindIP).To4()
-	if bindIP == "" {
+	if bindIP == "" || source.IsUnspecified() {
 		// A UDP connect selects a local route without sending a datagram.
 		conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 9})
 		if err != nil {

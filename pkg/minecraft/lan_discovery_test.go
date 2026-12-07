@@ -1,10 +1,10 @@
 package minecraft
 
 import (
-	"bytes"
+	"context"
 	"os"
 	"path/filepath"
-	"runtime"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -35,109 +35,84 @@ func TestLANDockerBackend(t *testing.T) {
 	}
 }
 
-func TestSelectLANGamePort(t *testing.T) {
-	bindings := []gamePortBinding{{"127.0.0.1", "25565"}, {"::", "25565"}, {"0.0.0.0", "25576"}}
-	if got := selectGamePort(bindings, "192.0.2.10"); got != (gamePortBinding{"192.0.2.10", "25576"}) {
-		t.Fatalf("wrong LAN binding: %+v", got)
+func TestLANWorldInventory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MCRUN_DIR", home)
+	for _, world := range []string{"first", "second", "stopped", "hidden"} {
+		cfg := NewMinecraftForgeConfig()
+		cfg.WorldName = world
+		for _, prepare := range []func(*MinecraftConfig) error{SetupDirectories, GenerateComposeFile, SaveServerMetadata} {
+			if err := prepare(cfg); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	if got := selectGamePort(bindings[:2], ""); got.HostPort != "" {
-		t.Fatalf("advertised an IPv6 or loopback binding: %+v", got)
+	if err := os.WriteFile(filepath.Join(home, ".mcrunignore"), []byte("hidden\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	installLANDockerFixture(t, `case "$1" in
+  ps) printf 'first-minecraft\nsecond-minecraft\nhidden-minecraft\nmcrun-lan-announcer\n' ;;
+  inspect)
+    shift 5
+    for name; do
+      case "$name" in
+        first-minecraft) printf '/first-minecraft\t[{"HostIp":"0.0.0.0","HostPort":"25576"},{"HostIp":"::","HostPort":"25576"}]\n' ;;
+        second-minecraft) printf '/second-minecraft\t[{"HostIp":"192.0.2.10","HostPort":"25577"},{"HostIp":"127.0.0.1","HostPort":"25578"}]\n' ;;
+        *) exit 1 ;;
+      esac
+    done ;;
+  *) exit 1 ;;
+esac`)
+	first := LANWorld{Name: "first", Port: 25576}
+	second := LANWorld{Name: "second", Port: 25577, HostIP: "192.0.2.10"}
+	worlds, err := LANWorlds(context.Background())
+	if err != nil || !reflect.DeepEqual(worlds, []LANWorld{first, second}) {
+		t.Fatalf("inventory = %+v, %v", worlds, err)
+	}
+	compose := composePath(home, "first")
+	saved, err := os.ReadFile(compose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SetWorldLANDiscovery("first", false); err != nil {
+		t.Fatal(err)
+	}
+	worlds, err = LANWorlds(context.Background())
+	if err != nil || !reflect.DeepEqual(worlds, []LANWorld{second}) {
+		t.Fatalf("inventory after toggle = %+v, %v", worlds, err)
+	}
+	if current, err := os.ReadFile(compose); err != nil || !reflect.DeepEqual(current, saved) {
+		t.Fatalf("saved Compose file changed: %v", err)
 	}
 }
 
-func TestLANComposeLifecycle(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("requires the Linux discovery backend")
-	}
-	t.Setenv("MCRUN_DIR", t.TempDir())
-	t.Setenv("MCRUN_LAN_DISCOVERY", "")
-	t.Setenv("MCRUN_LAN_IP", "192.0.2.10")
-	t.Setenv("MCRUN_ANNOUNCER_IMAGE", "mcrun-test:local")
-	t.Setenv("MCRUN_TEST_OS", "Debian")
-	bin := t.TempDir()
-	logFile := filepath.Join(bin, "commands")
-	t.Setenv("MCRUN_TEST_DOCKER_LOG", logFile)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(`#!/bin/sh
-printf '%s\n' "$*" >> "$MCRUN_TEST_DOCKER_LOG"
-case "$1" in
-  info) printf 'linux\t%s\t6.12.76-amd64\n' "$MCRUN_TEST_OS" ;;
-  inspect) printf '[{"HostIp":"0.0.0.0","HostPort":"25576"}]\n' ;;
-  compose)
-    if [ "$4" = config ]; then
-      file="${3##*/}"
-      world="${file#docker-compose-}"
-      world="${world%.yaml}"
-      printf '{"services":{"%s":{"image":"dm0275/minecraft-server:forge-1.20.1","container_name":"%s-minecraft"}}}\n' "$world" "$world"
-    elif [ "$5" = '-' ]; then
-      cat >> "$MCRUN_TEST_DOCKER_LOG"
-      printf '\n' >> "$MCRUN_TEST_DOCKER_LOG"
-    fi ;;
+func TestRetireLegacyLANAnnouncers(t *testing.T) {
+	removed := filepath.Join(t.TempDir(), "removed")
+	t.Setenv("MCRUN_TEST_REMOVED", removed)
+	installLANDockerFixture(t, `case "$1" in
+  ps) printf 'old\t_mcrun-lan-older-world\nother\t_mcrun-lan-other\nshared\tlan-announcer\ngame\tgame\n' ;;
+  inspect)
+    case "$6" in
+      old) printf 'host\t["advertise-lan","--port","25565","--bind-ip","","older-world"]\n' ;;
+      other) printf 'host\t["other-command"]\n' ;;
+      *) exit 1 ;;
+    esac ;;
+  rm) printf '%s\n' "$3" >> "$MCRUN_TEST_REMOVED" ;;
   *) exit 1 ;;
-esac
-`), 0o755); err != nil {
+esac`)
+	if err := RetireLegacyLANAnnouncers(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	cfg := NewMinecraftForgeConfig()
-	cfg.WorldName = "forge-lan"
-	for _, op := range []func(*MinecraftConfig) error{SetupDirectories, GenerateComposeFile, SaveServerMetadata, StartServer} {
-		if err := op(cfg); err != nil {
-			t.Fatal(err)
-		}
+	if data, err := os.ReadFile(removed); err != nil || strings.TrimSpace(string(data)) != "old" {
+		t.Fatalf("removed containers = %q, %v", data, err)
 	}
-	if LANDiscoveryAvailable() {
-		t.Fatal("discovery is available without deployment opt-in")
-	}
-	t.Setenv("MCRUN_LAN_DISCOVERY", "compose")
-	if !LANDiscoveryAvailable() {
-		t.Fatal("discovery is unavailable after opt-in on Linux")
-	}
-	if err := StartServerFromCompose(cfg.WorldName); err != nil {
+}
+
+func installLANDockerFixture(t *testing.T, body string) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := os.ReadFile(cfg.dockerComposeFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := SetWorldLANDiscovery(cfg.WorldName, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := SaveServerMetadata(cfg); err != nil {
-		t.Fatal(err)
-	}
-	if showInLAN(cfg.ShowInLANGames) {
-		t.Fatal("regenerating metadata re-enabled discovery")
-	}
-	if err := StartServerFromCompose(cfg.WorldName); err != nil {
-		t.Fatal(err)
-	}
-	if err := SetWorldLANDiscovery(cfg.WorldName, true); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("MCRUN_TEST_OS", "Docker Desktop")
-	if err := StartServerFromCompose(cfg.WorldName); err != nil {
-		t.Fatal(err)
-	}
-	if err := StopServer(cfg.dockerComposeFile); err != nil {
-		t.Fatal(err)
-	}
-	if current, err := os.ReadFile(cfg.dockerComposeFile); err != nil || !bytes.Equal(current, saved) {
-		t.Fatalf("saved Compose file changed: %v", err)
-	}
-	commands, err := os.ReadFile(logFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for fragment, want := range map[string]int{
-		"up -d --no-deps --pull never _mcrun-lan-forge-lan": 2,
-		"rm -s -f _mcrun-lan-forge-lan":                     3,
-		"info --format":                                     4,
-		"-f - down":                                         1,
-		`"advertise-lan","--port","25576","--bind-ip","192.0.2.10","forge-lan"`: 2,
-		`"network_mode":"host"`: 2,
-	} {
-		if got := strings.Count(string(commands), fragment); got != want {
-			t.Errorf("%q occurred %d times, want %d\n%s", fragment, got, want, commands)
-		}
-	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }

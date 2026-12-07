@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dm0275/mcrun/pkg/minecraft"
@@ -19,11 +21,14 @@ import (
 
 // Server exposes an HTTP API for provisioning Minecraft servers via mcrun.
 type Server struct {
-	addr       string
-	rconHost   string
-	httpServer *http.Server
-	logger     *log.Logger
-	prism      prismUploads
+	addr             string
+	rconHost         string
+	httpServer       *http.Server
+	logger           *log.Logger
+	prism            prismUploads
+	lanAvailable     atomic.Bool
+	legacyLANMu      sync.Mutex
+	legacyLANRetired bool
 }
 
 type UpdateServerRequest struct {
@@ -74,6 +79,7 @@ func newServer(host string, port int, ui fs.FS) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.handleHealth)
 	mux.HandleFunc("/capabilities", s.handleCapabilities)
+	mux.HandleFunc("/lan-worlds", s.handleLANWorlds)
 	mux.HandleFunc("/servers", s.handleServers)
 	mux.HandleFunc("/servers/", s.handleServerByName)
 	mux.HandleFunc("/imports/prism", s.handlePrismUpload)
@@ -110,6 +116,13 @@ func (s *Server) Addr() string {
 // Start begins serving requests. If the provided context is cancelled the server
 // attempts a graceful shutdown.
 func (s *Server) Start(ctx context.Context) error {
+	startupCtx := ctx
+	if startupCtx == nil {
+		startupCtx = context.Background()
+	}
+	if err := s.retireLegacyLANAnnouncers(startupCtx); err != nil {
+		s.logger.Printf("LAN announcer migration will retry on inventory request: %v", err)
+	}
 	serveDone := make(chan struct{})
 	shutdownDone := make(chan struct{})
 	go func() {
@@ -143,6 +156,10 @@ func (s *Server) Start(ctx context.Context) error {
 
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && (r.URL.Path == "/lan-worlds" || r.URL.Path == "/api/lan-worlds") {
+			next.ServeHTTP(w, r)
+			return
+		}
 		start := time.Now()
 		next.ServeHTTP(w, r)
 		s.logger.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start))
@@ -158,7 +175,59 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"lanDiscovery": minecraft.LANDiscoveryAvailable()})
+	writeJSON(w, http.StatusOK, map[string]bool{"lanDiscovery": s.lanDiscoveryAvailable()})
+}
+
+func (s *Server) lanDiscoveryAvailable() bool {
+	if s.lanAvailable.Load() {
+		return true
+	}
+	available := minecraft.LANDiscoveryAvailable()
+	if available {
+		s.lanAvailable.Store(true)
+	}
+	return available
+}
+
+func (s *Server) retireLegacyLANAnnouncers(ctx context.Context) error {
+	s.legacyLANMu.Lock()
+	defer s.legacyLANMu.Unlock()
+	if s.legacyLANRetired {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := minecraft.RetireLegacyLANAnnouncers(ctx); err != nil {
+		return err
+	}
+	s.legacyLANRetired = true
+	return nil
+}
+
+func (s *Server) handleLANWorlds(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.lanDiscoveryAvailable() {
+		writeJSON(w, http.StatusOK, []minecraft.LANWorld{})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	if err := s.retireLegacyLANAnnouncers(ctx); err != nil {
+		s.logger.Printf("failed to retire legacy LAN announcers: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "waiting to retire legacy LAN announcers")
+		return
+	}
+	worlds, err := minecraft.LANWorlds(ctx)
+	if err != nil {
+		s.logger.Printf("failed to list LAN worlds: %v", err)
+		writeError(w, http.StatusServiceUnavailable, "LAN inventory unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, worlds)
 }
 
 func (s *Server) handleServers(w http.ResponseWriter, r *http.Request) {

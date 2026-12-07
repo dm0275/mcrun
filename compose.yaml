@@ -8,8 +8,6 @@ services:
       MCRUN_DIR: ${MCRUN_DIR:-${HOME}/.mcrun}
       MCRUN_RCON_HOST: ${MCRUN_RCON_HOST:-host.docker.internal}
       MCRUN_LAN_DISCOVERY: ${MCRUN_LAN_DISCOVERY:-off}
-      MCRUN_LAN_IP: ${MCRUN_LAN_IP:-}
-      MCRUN_ANNOUNCER_IMAGE: "${COMPOSE_PROJECT_NAME}-mcrun:latest"
       MCRUN_PRISM_MAX_UPLOAD_MIB: ${MCRUN_PRISM_MAX_UPLOAD_MIB:-2048}
       CURSEFORGE_API_KEY: ${CURSEFORGE_API_KEY:-}
     extra_hosts:
@@ -24,3 +22,20 @@ services:
       - type: bind
         source: ${MCRUN_DIR:-${HOME}/.mcrun}
         target: ${MCRUN_DIR:-${HOME}/.mcrun}
+
+  _lan-announcer:
+    profiles: [lan-discovery]
+    container_name: mcrun-lan-announcer
+    image: "${COMPOSE_PROJECT_NAME}-mcrun:latest"
+    command: [advertise-lan]
+    restart: unless-stopped
+    network_mode: host
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      disable: true
+    environment:
+      MCRUN_LAN_IP: ${MCRUN_LAN_IP:-}
+      MCRUN_LAN_INVENTORY_PORT: ${MCRUN_WEB_PORT:-8080}

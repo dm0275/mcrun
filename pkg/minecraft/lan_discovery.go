@@ -1,10 +1,8 @@
 package minecraft
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -13,39 +11,33 @@ import (
 	"runtime"
 	"strings"
 	"time"
-
-	"github.com/dm0275/mcrun/pkg/version"
-	"github.com/dm0275/mcrun/utils"
 )
 
-type lanDiscoveryBackend interface {
-	start(composeFile, world string, binding gamePortBinding) error
-}
+const legacyLANServicePrefix = "_mcrun-lan-"
 
-type linuxLANDiscovery struct{}
+// LANWorld is a running world's published IPv4 game endpoint. An empty HostIP
+// means the port is published on all IPv4 interfaces.
+type LANWorld struct {
+	Name   string `json:"name"`
+	Port   int    `json:"port"`
+	HostIP string `json:"hostIp,omitempty"`
+}
 
 type gamePortBinding struct {
 	HostIP   string `json:"HostIp"`
 	HostPort string `json:"HostPort"`
 }
 
-// LANDiscoveryAvailable reports whether this deployment can advertise worlds.
+// LANDiscoveryAvailable reports whether this deployment supports Compose LAN discovery.
 func LANDiscoveryAvailable() bool {
-	return lanBackend() != nil
-}
-
-func lanBackend() lanDiscoveryBackend {
 	if runtime.GOOS != "linux" || !composeLANDiscoveryEnabled() {
-		return nil
+		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	// The dashboard's OS is also Linux inside Docker Desktop. Ask the engine.
+	// The dashboard also runs on Linux inside Docker Desktop. Ask the engine.
 	info, err := exec.CommandContext(ctx, "docker", "info", "--format", "{{.OSType}}\t{{.OperatingSystem}}\t{{.KernelVersion}}").Output()
-	if err != nil || !supportsLANBackend(string(info)) {
-		return nil
-	}
-	return linuxLANDiscovery{}
+	return err == nil && supportsLANBackend(string(info))
 }
 
 func composeLANDiscoveryEnabled() bool {
@@ -62,137 +54,122 @@ func showInLAN(preference *bool) bool {
 	return preference == nil || *preference
 }
 
-// SetWorldLANDiscovery updates the saved preference and reconciles a running
-// world's announcer. The caller holds the provisioning lock.
+// SetWorldLANDiscovery saves the preference read by the shared announcer.
+// The caller holds the provisioning lock.
 func SetWorldLANDiscovery(world string, enabled bool) error {
 	meta, err := LoadWorldMetadata(world)
 	if err != nil {
 		return err
 	}
-	cfg := &MinecraftConfig{WorldName: world}
-	composeFile, err := GetComposeFile(cfg)
+	composeFile, err := GetComposeFile(&MinecraftConfig{WorldName: world})
 	if err != nil {
-		return err
-	}
-	if err := validateSavedCompose(composeFile, world, map[string]string{
-		"JAVA_MIN_MEM": meta.MinMemory,
-		"JAVA_MAX_MEM": meta.MaxMemory,
-	}); err != nil {
-		return err
-	}
-	previous := meta.ShowInLANGames
-	if err := reconcileLANDiscovery(composeFile, world, &enabled); err != nil {
 		return err
 	}
 	meta.ShowInLANGames = &enabled
-	if err := saveMetadata(filepath.Join(filepath.Dir(composeFile), world, metadataFileName), meta); err != nil {
-		return errors.Join(err, reconcileLANDiscovery(composeFile, world, previous))
-	}
-	return nil
+	return saveMetadata(filepath.Join(filepath.Dir(composeFile), world, metadataFileName), meta)
 }
 
-func reconcileLANDiscovery(composeFile, world string, preference *bool) error {
-	if !showInLAN(preference) || !composeLANDiscoveryEnabled() {
-		return runLANCompose(composeFile, world, nil, "rm", "-s", "-f", lanServiceName(world))
-	}
-	backend := lanBackend()
-	if backend == nil {
-		return nil
-	}
-	binding, err := runningGamePort(world, strings.TrimSpace(os.Getenv("MCRUN_LAN_IP")))
+// LANWorlds lists the actual published game ports of enabled, running worlds.
+func LANWorlds(ctx context.Context) ([]LANWorld, error) {
+	home, err := McRunHomeDir()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if binding.HostPort == "" {
-		return runLANCompose(composeFile, world, nil, "rm", "-s", "-f", lanServiceName(world))
-	}
-	return backend.start(composeFile, world, binding)
-}
-
-func runningGamePort(world, bindIP string) (gamePortBinding, error) {
-	out, err := utils.Exec(utils.ExecConfig{
-		Command: "docker",
-		Args: []string{"inspect", "--format",
-			`{{if .State.Running}}{{json (index .NetworkSettings.Ports "25565/tcp")}}{{end}}`, world + "-minecraft"},
-	})
+	ignored, err := ignoredWorlds(home)
 	if err != nil {
-		if strings.Contains(out, "No such object") || strings.Contains(out, "No such container") {
-			return gamePortBinding{}, nil
+		return nil, err
+	}
+	servers, err := listServers(false)
+	if err != nil {
+		return nil, err
+	}
+	enabled := make(map[string]string)
+	for _, server := range servers {
+		if server.HasCompose && server.Metadata != nil && !ignored[server.WorldName] && showInLAN(server.Metadata.ShowInLANGames) {
+			enabled[server.WorldName+"-minecraft"] = server.WorldName
 		}
-		return gamePortBinding{}, fmt.Errorf("inspect Minecraft game port: %w: %s", err, strings.TrimSpace(out))
 	}
-	if strings.TrimSpace(out) == "" {
-		return gamePortBinding{}, nil
+	worlds := make([]LANWorld, 0)
+	if len(enabled) == 0 {
+		return worlds, nil
 	}
-	var bindings []gamePortBinding
-	if err := json.Unmarshal([]byte(out), &bindings); err != nil {
-		return gamePortBinding{}, fmt.Errorf("decode Minecraft game ports: %w", err)
+	running, err := exec.CommandContext(ctx, "docker", "ps", "--filter", "status=running", "--format", "{{.Names}}").Output()
+	if err != nil {
+		return nil, fmt.Errorf("list running Minecraft containers: %w", err)
 	}
-	return selectGamePort(bindings, bindIP), nil
+	args := []string{"inspect", "--type", "container", "--format",
+		`{{.Name}}	{{if .State.Running}}{{json (index .NetworkSettings.Ports "25565/tcp")}}{{else}}null{{end}}`}
+	for _, name := range strings.Fields(string(running)) {
+		if _, ok := enabled[name]; ok {
+			args = append(args, name)
+		}
+	}
+	if len(args) == 5 {
+		return worlds, nil
+	}
+	data, err := exec.CommandContext(ctx, "docker", args...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("inspect published game ports: %w", err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		name, ports, ok := strings.Cut(line, "\t")
+		world := enabled[strings.TrimPrefix(name, "/")]
+		if !ok || world == "" {
+			continue
+		}
+		var bindings []gamePortBinding
+		if err := json.Unmarshal([]byte(ports), &bindings); err != nil {
+			return nil, fmt.Errorf("decode game ports for %q: %w", world, err)
+		}
+		worlds = append(worlds, publishedLANPorts(world, bindings)...)
+	}
+	return worlds, nil
 }
 
-func selectGamePort(bindings []gamePortBinding, bindIP string) gamePortBinding {
+func publishedLANPorts(world string, bindings []gamePortBinding) []LANWorld {
+	var worlds []LANWorld
 	for _, binding := range bindings {
-		if parsePort(binding.HostPort) == 0 {
+		port := parsePort(binding.HostPort)
+		if port == 0 {
 			continue
 		}
 		if binding.HostIP == "" || binding.HostIP == "0.0.0.0" {
-			return gamePortBinding{HostIP: bindIP, HostPort: binding.HostPort}
-		}
-		if ip := net.ParseIP(binding.HostIP); ip.To4() != nil && !ip.IsLoopback() && (bindIP == "" || ip.Equal(net.ParseIP(bindIP))) {
-			return binding
-		}
-	}
-	return gamePortBinding{}
-}
-
-func lanServiceName(world string) string {
-	// World names must start with an alphanumeric character. Reserve this prefix
-	// so announcers stay distinct even when worlds share a Compose project name.
-	return "_mcrun-lan-" + world
-}
-
-func (linuxLANDiscovery) start(composeFile, world string, binding gamePortBinding) error {
-	image := strings.TrimSpace(os.Getenv("MCRUN_ANNOUNCER_IMAGE"))
-	pull := "never"
-	if image == "" {
-		if release := version.Release(); release != "" {
-			image = "dm0275/mcrun:v" + strings.TrimPrefix(release, "v")
-			pull = "missing"
-		} else {
-			image = "mcrun-mcrun:latest"
+			worlds = append(worlds, LANWorld{Name: world, Port: port})
+		} else if ip := net.ParseIP(binding.HostIP).To4(); ip != nil && !ip.IsLoopback() {
+			worlds = append(worlds, LANWorld{Name: world, Port: port, HostIP: ip.String()})
 		}
 	}
-	name := lanServiceName(world)
-	return runLANCompose(composeFile, world, map[string]any{
-		"image":        image,
-		"command":      []string{"advertise-lan", "--port", binding.HostPort, "--bind-ip", binding.HostIP, world},
-		"network_mode": "host",
-		"user":         "65534:65534",
-		"read_only":    true,
-		"cap_drop":     []string{"ALL"},
-		"security_opt": []string{"no-new-privileges:true"},
-		"healthcheck":  map[string]bool{"disable": true},
-		"restart":      "on-failure:3",
-	}, "up", "-d", "--no-deps", "--pull", pull, name)
+	return worlds
 }
 
-func runLANCompose(composeFile, world string, service map[string]any, args ...string) error {
-	if service == nil {
-		// Compose only needs the managed service name to stop or remove it.
-		service = map[string]any{"image": "dm0275/mcrun"}
-	}
-	override, err := json.Marshal(map[string]any{"services": map[string]any{lanServiceName(world): service}})
+// RetireLegacyLANAnnouncers removes the per-world announcer containers installed
+// by earlier releases. Match their service, command and network before removal.
+func RetireLegacyLANAnnouncers(ctx context.Context) error {
+	data, err := exec.CommandContext(ctx, "docker", "ps", "-a", "--no-trunc", "--format",
+		`{{.ID}}	{{.Label "com.docker.compose.service"}}`).Output()
 	if err != nil {
-		return err
+		return fmt.Errorf("list legacy LAN announcers: %w", err)
 	}
-	out, err := utils.Exec(utils.ExecConfig{
-		Command: "docker",
-		Args:    append([]string{"compose", "-f", composeFile, "-f", "-"}, args...),
-		Stdin:   bytes.NewReader(override),
-	})
-	if err != nil {
-		return fmt.Errorf("manage LAN announcer for %q: %w: %s", world, err, strings.TrimSpace(out))
+	for _, line := range strings.Split(string(data), "\n") {
+		id, service, _ := strings.Cut(line, "\t")
+		world, legacy := strings.CutPrefix(service, legacyLANServicePrefix)
+		if !legacy || ValidateWorldName(world) != nil {
+			continue
+		}
+		inspect, err := exec.CommandContext(ctx, "docker", "inspect", "--type", "container", "--format",
+			`{{.HostConfig.NetworkMode}}	{{json .Config.Cmd}}`, id).Output()
+		if err != nil {
+			return fmt.Errorf("inspect legacy LAN announcer for %q: %w", world, err)
+		}
+		network, command, _ := strings.Cut(strings.TrimSpace(string(inspect)), "\t")
+		var args []string
+		if network != "host" || json.Unmarshal([]byte(command), &args) != nil ||
+			len(args) != 6 || args[0] != "advertise-lan" || args[1] != "--port" || args[3] != "--bind-ip" || args[5] != world {
+			continue
+		}
+		if err := exec.CommandContext(ctx, "docker", "rm", "-f", id).Run(); err != nil {
+			return fmt.Errorf("retire legacy LAN announcer for %q: %w", world, err)
+		}
 	}
 	return nil
 }

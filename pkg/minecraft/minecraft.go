@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -162,7 +161,7 @@ func StartServer(mcconfig *MinecraftConfig) error {
 		},
 	}
 
-	return startWorld(execCfg, mcconfig.dockerComposeFile, mcconfig.WorldName, mcconfig.ShowInLANGames)
+	return runComposeUp(execCfg)
 }
 
 func StartServerFromCompose(worldName string) error {
@@ -172,9 +171,6 @@ func StartServerFromCompose(worldName string) error {
 
 	cfg := NewMinecraftConfig()
 	cfg.WorldName = worldName
-	// Managed worlds store their discovery preference in metadata.
-	showLegacyWorld := false
-	cfg.ShowInLANGames = &showLegacyWorld
 	composeFile, err := GetComposeFile(cfg)
 	if err != nil {
 		return err
@@ -193,7 +189,6 @@ func StartServerFromCompose(worldName string) error {
 
 	if mcRunDir, err := McRunHomeDir(); err == nil {
 		if meta, metaErr := loadServerMetadataInDataDir(mcRunDir, worldName); metaErr == nil {
-			cfg.ShowInLANGames = meta.ShowInLANGames
 			if strings.TrimSpace(meta.MinMemory) != "" {
 				cfg.MinMemory = meta.MinMemory
 			}
@@ -211,17 +206,7 @@ func StartServerFromCompose(worldName string) error {
 	if err := validateSavedCompose(composeFile, worldName, execCfg.Environment); err != nil {
 		return err
 	}
-	return startWorld(execCfg, composeFile, worldName, cfg.ShowInLANGames)
-}
-
-func startWorld(cfg utils.ExecConfig, composeFile, worldName string, preference *bool) error {
-	if err := runComposeUp(cfg); err != nil {
-		return err
-	}
-	if err := reconcileLANDiscovery(composeFile, worldName, preference); err != nil {
-		log.Printf("Minecraft world %s started with a LAN discovery error: %v", worldName, err)
-	}
-	return nil
+	return runComposeUp(execCfg)
 }
 
 func runComposeUp(cfg utils.ExecConfig) error {
@@ -236,11 +221,6 @@ func runComposeUp(cfg utils.ExecConfig) error {
 }
 
 func StopServer(dockerComposeFile string) error {
-	if file, ok := strings.CutPrefix(filepath.Base(dockerComposeFile), "docker-compose-"); ok {
-		if world, ok := strings.CutSuffix(file, ".yaml"); ok && ValidateWorldName(world) == nil {
-			return runLANCompose(dockerComposeFile, world, nil, "down")
-		}
-	}
 	execCfg := utils.ExecConfig{
 		Command: "docker",
 		Args: []string{
