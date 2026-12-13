@@ -10,6 +10,17 @@ import (
 	"time"
 )
 
+func TestSharedLANAnnouncerRequiresOptIn(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, mode := range []string{"", "off", "native"} {
+		t.Setenv("MCRUN_LAN_DISCOVERY", mode)
+		if err := AdvertiseLANInventory(ctx, "invalid URL", "invalid IP"); err != nil {
+			t.Errorf("discovery mode %q should skip network setup: %v", mode, err)
+		}
+	}
+}
+
 func TestLANAnnouncerSharesPacedSocketAcrossWorlds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 	defer cancel()

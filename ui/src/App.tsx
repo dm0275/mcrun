@@ -569,6 +569,7 @@ export default function App() {
           <ServerWorkspace
             key={server.worldName}
             server={server}
+            gameHost={capabilities?.gameHost ?? window.location.hostname}
             lanDiscoveryAvailable={lanDiscoveryAvailable}
             onStart={() => startMutation.mutate(server.worldName)}
             onStop={() => stopMutation.mutate(server.worldName)}
@@ -643,6 +644,7 @@ export default function App() {
 }
 
 interface ServerWorkspaceProps {
+  gameHost: string;
   lanDiscoveryAvailable: boolean;
   server: ServerInfo;
   onStart: () => void;
@@ -678,6 +680,7 @@ type EditTab = (typeof editTabs)[number]['id'];
 
 function ServerWorkspace({
   server,
+  gameHost,
   lanDiscoveryAvailable,
   onStart,
   onStop,
@@ -700,6 +703,9 @@ function ServerWorkspace({
   rconConflict,
 }: ServerWorkspaceProps) {
   const meta: ServerMetadata | undefined = server.metadata;
+  const addressHost = gameHost.includes(':') && !gameHost.startsWith('[') ? `[${gameHost}]` : gameHost;
+  const gameAddress = server.gamePort ? `${addressHost}:${server.gamePort}` : undefined;
+  const connectionHeading = useId();
   const lanMutation = useMutation({
     mutationFn: (enabled: boolean) => setLANDiscovery(server.worldName, enabled),
     onSuccess: ({ showInLanGames }) => {
@@ -960,10 +966,26 @@ function ServerWorkspace({
             <>
               <dl className="world-facts">
                 <div><dt>Status</dt><dd><ServerStatus status={server.status} /></dd></div>
-                <div><dt>Game port</dt><dd><code>{meta?.port ?? '25565'}</code></dd></div>
                 <div><dt>Memory</dt><dd>{meta?.maxMemory || meta?.minMemory || '—'}</dd></div>
                 <div><dt>Compose file</dt><dd>{server.hasCompose ? 'Available' : 'Missing'}</dd></div>
               </dl>
+              <section className="world-connection" aria-labelledby={connectionHeading}>
+                <h3 id={connectionHeading}>Connect to this server</h3>
+                {gameAddress ? (
+                  <>
+                    <label>
+                      Server address
+                      <input
+                        value={gameAddress}
+                        readOnly
+                        onFocus={(event) => event.currentTarget.select()}
+                        onClick={(event) => event.currentTarget.select()}
+                      />
+                    </label>
+                    <p>Enter this address in Minecraft under Multiplayer → Direct Connection.</p>
+                  </>
+                ) : <p>Game port unavailable.</p>}
+              </section>
               {meta?.prismForgeVersion && <p className="muted">Prism pack requests Forge {meta.prismForgeVersion}.</p>}
             </>
           )}

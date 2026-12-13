@@ -25,12 +25,25 @@ func TestListServers(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(temp, ".mcrunignore"), []byte("# Hidden worlds\n\n hidden \r\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(temp, "docker-compose-legacy.yaml"), []byte("services:\n  legacy: {}\n"), 0o644); err != nil {
+	legacyCompose := `services:
+  legacy:
+    ports:
+      - "25575:25575"
+      - "25570:25565/udp"
+      - "[::]:25576:25565"
+`
+	if err := os.WriteFile(filepath.Join(temp, "docker-compose-legacy.yaml"), []byte(legacyCompose), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	compose := filepath.Join(temp, "docker-compose-world-one.yaml")
-	if err := os.WriteFile(compose, []byte("version: '3'"), 0o644); err != nil {
+	worldCompose := `services:
+  world-one:
+    ports:
+      - target: 25565
+        published: "25577"
+`
+	if err := os.WriteFile(compose, []byte(worldCompose), 0o644); err != nil {
 		t.Fatalf("failed to write compose file: %v", err)
 	}
 
@@ -38,6 +51,7 @@ func TestListServers(t *testing.T) {
 		WorldName:  "world-one",
 		RootDir:    worldOne,
 		Version:    "1.20.1",
+		Port:       "25565",
 		ServerType: "forge",
 	}
 	if err := SaveServerMetadata(metaCfg); err != nil {
@@ -60,10 +74,10 @@ func TestListServers(t *testing.T) {
 		t.Fatalf("expected 2 servers, got %d", len(servers))
 	}
 
-	if servers[0].WorldName != "legacy" || !servers[0].HasCompose || servers[0].Metadata != nil {
+	if servers[0].WorldName != "legacy" || !servers[0].HasCompose || servers[0].Metadata != nil || servers[0].GamePort != 25576 {
 		t.Fatalf("unexpected first server: %+v", servers[0])
 	}
-	if servers[1].WorldName != "world-one" || !servers[1].HasCompose || servers[1].Metadata == nil || servers[1].Metadata.Type != "forge" {
+	if servers[1].WorldName != "world-one" || !servers[1].HasCompose || servers[1].Metadata == nil || servers[1].Metadata.Type != "forge" || servers[1].GamePort != 25577 {
 		t.Fatalf("unexpected second server: %+v", servers[1])
 	}
 }

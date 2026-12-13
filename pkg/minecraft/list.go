@@ -14,6 +14,7 @@ type ServerInfo struct {
 	Path       string          `json:"path"`
 	HasCompose bool            `json:"hasCompose"`
 	Status     string          `json:"status"`
+	GamePort   int             `json:"gamePort,omitempty"`
 	Metadata   *ServerMetadata `json:"metadata,omitempty"`
 }
 
@@ -74,6 +75,11 @@ func listServers(includeStatus bool) ([]ServerInfo, error) {
 		}
 		if includeStatus {
 			info.Status = GetServerStatus(name)
+			if info.HasCompose {
+				if ports := savedComposePorts(composeFile, name, 25565); len(ports) > 0 {
+					info.GamePort = ports[0]
+				}
+			}
 		}
 
 		servers = append(servers, info)

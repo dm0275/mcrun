@@ -14,6 +14,7 @@ func TestDashboardRoutes(t *testing.T) {
 	ui := t.TempDir()
 	t.Setenv("MCRUN_DIR", t.TempDir())
 	t.Setenv("MCRUN_LAN_DISCOVERY", "off")
+	t.Setenv("MCRUN_GAME_HOST", "minecraft.example.test")
 	index := `<div id="root"></div>`
 	if err := os.WriteFile(filepath.Join(ui, "index.html"), []byte(index), 0o644); err != nil {
 		t.Fatal(err)
@@ -35,6 +36,7 @@ func TestDashboardRoutes(t *testing.T) {
 		{"/app.js", http.StatusOK, "dashboardAsset"},
 		{"/healthz", http.StatusOK, `"status":"ok"`},
 		{"/api/healthz", http.StatusOK, `"status":"ok"`},
+		{"/api/capabilities", http.StatusOK, `"lanDiscovery":false,"gameHost":"minecraft.example.test"`},
 		{"/api/servers", http.StatusOK, "[]"},
 		{"/api/lan-worlds", http.StatusOK, "[]"},
 		{"/api/app.js", http.StatusNotFound, "404 page not found"},

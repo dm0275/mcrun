@@ -100,6 +100,7 @@ export interface ServerInfo {
   path: string;
   hasCompose: boolean;
   status?: string;
+  gamePort?: number;
   metadata?: ServerMetadata;
 }
 
@@ -143,7 +144,7 @@ export function listServers() {
 }
 
 export function getCapabilities() {
-  return request<{ lanDiscovery: boolean }>('/capabilities');
+  return request<{ lanDiscovery: boolean; gameHost?: string }>('/capabilities');
 }
 
 export function setLANDiscovery(worldName: string, showInLanGames: boolean) {

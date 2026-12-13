@@ -225,6 +225,19 @@
 .world-facts dd { margin: 0; font-weight: 650; }
 .world-facts code { font-size: .95em; }
 
+.world-connection {
+  display: grid;
+  gap: .5rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--edge);
+  background: var(--stone);
+}
+.world-connection h3 { font-size: 1rem; }
+.world-connection label { max-width: 32rem; font-size: .85rem; }
+.world-connection input { font-family: var(--mono); }
+.world-connection p { color: var(--muted); font-size: .85rem; }
+
 .workspace-mods,
 .workspace-folders {
   margin: 0;

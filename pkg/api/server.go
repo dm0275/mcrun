@@ -175,7 +175,10 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"lanDiscovery": s.lanDiscoveryAvailable()})
+	writeJSON(w, http.StatusOK, struct {
+		LANDiscovery bool   `json:"lanDiscovery"`
+		GameHost     string `json:"gameHost,omitempty"`
+	}{LANDiscovery: s.lanDiscoveryAvailable(), GameHost: strings.TrimSpace(os.Getenv("MCRUN_GAME_HOST"))})
 }
 
 func (s *Server) lanDiscoveryAvailable() bool {

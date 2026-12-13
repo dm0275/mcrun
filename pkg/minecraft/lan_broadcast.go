@@ -39,6 +39,12 @@ func AdvertiseLAN(ctx context.Context, world, bindIP string, port int) error {
 
 // AdvertiseLANInventory announces the current worlds from a dashboard's LAN inventory.
 func AdvertiseLANInventory(ctx context.Context, inventoryURL, bindIP string) error {
+	if !composeLANDiscoveryEnabled() {
+		log.Print("Shared LAN discovery is off. Set MCRUN_LAN_DISCOVERY=compose to enable it.")
+		// Stay idle if Compose started this service with its restart policy enabled.
+		<-ctx.Done()
+		return nil
+	}
 	client := &http.Client{Timeout: 3 * time.Second}
 	return announceLAN(ctx, bindIP, func(ctx context.Context) ([]LANWorld, error) {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, inventoryURL, nil)

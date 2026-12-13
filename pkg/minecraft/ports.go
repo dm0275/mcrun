@@ -107,7 +107,7 @@ func reservedPorts(excludeWorld string) (map[int]string, error) {
 		}
 		owner := "reserved by server " + server.WorldName
 		if meta == nil {
-			for _, port := range savedComposePorts(composePath(filepath.Dir(server.Path), server.WorldName), server.WorldName) {
+			for _, port := range savedComposePorts(composePath(filepath.Dir(server.Path), server.WorldName), server.WorldName, 0) {
 				reserved[port] = owner
 			}
 			continue
@@ -123,7 +123,8 @@ func reservedPorts(excludeWorld string) (map[int]string, error) {
 	return reserved, nil
 }
 
-func savedComposePorts(filename, world string) []int {
+// A target of zero returns all published TCP ports.
+func savedComposePorts(filename, world string, target int) []int {
 	data, err := os.ReadFile(filename)
 	if err != nil {
 		return nil
@@ -138,20 +139,27 @@ func savedComposePorts(filename, world string) []int {
 	}
 	var published []int
 	for _, binding := range ports.Content {
-		var host string
+		var host, container string
 		if binding.Kind == yaml.ScalarNode {
 			value, protocol, _ := strings.Cut(binding.Value, "/")
 			if protocol != "" && protocol != "tcp" {
 				continue
 			}
 			if pos := strings.LastIndexByte(value, ':'); pos >= 0 {
+				container = value[pos+1:]
 				host = value[:pos]
 				host = host[strings.LastIndexByte(host, ':')+1:]
 			}
 		} else if port := yamlValue(binding, "published"); port != nil {
 			if protocol := yamlValue(binding, "protocol"); protocol == nil || protocol.Value == "tcp" {
 				host = port.Value
+				if port := yamlValue(binding, "target"); port != nil {
+					container = port.Value
+				}
 			}
+		}
+		if target != 0 && parsePort(container) != target {
+			continue
 		}
 		if port := parsePort(host); port != 0 {
 			published = append(published, port)

@@ -21,6 +21,7 @@ Open `http://localhost:8080` and use **New server** to provision a world or impo
 
 - Set `MCRUN_DIR` to an absolute host path to use a data directory other than `~/.mcrun`. Compose mounts it at the same path inside the dashboard container so Minecraft containers can open the generated world and mod mounts.
 - Set `MCRUN_WEB_PORT` to change the dashboard port. Set `MCRUN_DOCKER_SOCKET` if your Docker daemon uses a different local Unix socket.
+- Each world's **Overview** shows the Minecraft connection address using its published game port. The address uses the dashboard's hostname by default. Set `MCRUN_GAME_HOST` to the hostname or IP players use when it differs from the dashboard's hostname.
 - The RCON console reaches published Minecraft ports through `host.docker.internal`. Set `MCRUN_RCON_HOST` if your Docker host uses a different address.
 
 Run `make` to list the available targets. Use `make build` to build the image, `make restart` to restart the dashboard with its current image and settings, and `make rebuild` to apply source or Compose changes. Use `make logs` to follow logs or `make status` to check the container. `make stop` stops the dashboard and `make down` also removes its container. Manage Minecraft containers through the dashboard or the `mcrun` CLI. [Docker architecture](docs/docker-architecture.md)
@@ -81,7 +82,7 @@ The CLI and API share the same server inventory. The list shows each world's run
 
 ## LAN discovery on Linux
 
-Compose LAN discovery is supported only on native Linux Docker Engine. It defaults to off. To enable it, add this to the deployment's `.env` file before starting or redeploying the dashboard.
+LAN discovery defaults to off on every OS. Managed discovery is available only on native Linux Docker Engine. To enable it, add this to the deployment's `.env` file before starting or redeploying the dashboard.
 
 ```dotenv
 MCRUN_LAN_DISCOVERY=compose
