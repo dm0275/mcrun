@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -279,6 +280,10 @@ func (s *Server) handleServerByName(w http.ResponseWriter, r *http.Request) {
 	}
 
 	action := parts[1]
+	if len(parts) == 2 && action == "logs" {
+		s.handleServerLogs(w, r, worldName)
+		return
+	}
 	if len(parts) == 2 && action == "lan-discovery" {
 		s.handleLANDiscovery(w, r, worldName)
 		return
@@ -315,6 +320,41 @@ func (s *Server) handleServerByName(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeError(w, http.StatusNotFound, "unknown server action")
+}
+
+func (s *Server) handleServerLogs(w http.ResponseWriter, r *http.Request, world string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	tail := 200
+	if values, ok := r.URL.Query()["tail"]; ok {
+		n, err := strconv.Atoi(values[0])
+		if len(values) != 1 || err != nil || n < 1 || n > minecraft.MaxLogLines {
+			writeError(w, http.StatusBadRequest, "tail must be an integer from 1 to 1000")
+			return
+		}
+		tail = n
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	text, truncated, err := minecraft.ServerLogs(ctx, world, tail)
+	switch {
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, minecraft.ErrOutsideDataDir):
+		writeError(w, http.StatusNotFound, "server not found")
+	case errors.Is(err, minecraft.ErrNoLogContainer):
+		w.WriteHeader(http.StatusNoContent)
+	case err != nil:
+		writeError(w, http.StatusServiceUnavailable, "Could not read server logs. Check Docker and try again.")
+	default:
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if truncated {
+			w.Header().Set("X-Logs-Truncated", "true")
+		}
+		io.WriteString(w, text)
+	}
 }
 
 func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {

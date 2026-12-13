@@ -22,6 +22,7 @@ Open `http://localhost:8080` and use **New server** to provision a world or impo
 - Set `MCRUN_DIR` to an absolute host path to use a data directory other than `~/.mcrun`. Compose mounts it at the same path inside the dashboard container so Minecraft containers can open the generated world and mod mounts.
 - Set `MCRUN_WEB_PORT` to change the dashboard port. Set `MCRUN_DOCKER_SOCKET` if your Docker daemon uses a different local Unix socket.
 - Each world's **Overview** shows the Minecraft connection address using its published game port. The address uses the dashboard's hostname by default. Set `MCRUN_GAME_HOST` to the hostname or IP players use when it differs from the dashboard's hostname.
+- Open **Logs** to see the latest 200 lines of the world's container output, even with RCON disabled. Choose 50 to 1,000 lines, refresh manually, or copy the displayed text. Auto-refresh runs every five seconds for an active server while the tab is visible. Scroll up to pause it and choose **Jump to latest** to resume. Logs may include player chat and IP addresses, so review them before sharing.
 - The RCON console reaches published Minecraft ports through `host.docker.internal`. Set `MCRUN_RCON_HOST` if your Docker host uses a different address.
 
 Run `make` to list the available targets. Use `make build` to build the image, `make restart` to restart the dashboard with its current image and settings, and `make rebuild` to apply source or Compose changes. Use `make logs` to follow logs or `make status` to check the container. `make stop` stops the dashboard and `make down` also removes its container. Manage Minecraft containers through the dashboard or the `mcrun` CLI. [Docker architecture](docs/docker-architecture.md)
@@ -262,6 +263,16 @@ Response:
   }
 ]
 ```
+
+### `GET /servers/{world}/logs?tail=200`
+
+Returns the current Minecraft container's output as plain text. The optional `tail` parameter accepts integers from 1 to 1,000 and defaults to 200. If the output exceeds 512 KiB, the response keeps the newest bytes and includes `X-Logs-Truncated: true`.
+
+```bash
+curl 'http://127.0.0.1:8080/servers/my-forge-world/logs?tail=200'
+```
+
+An exited container can still show startup errors. Stopping a server through mcrun removes its container, and mcrun keeps no log history across stops or restarts. The API returns `204` when the world has no matching container, `404` for unknown or hidden worlds, `400` for invalid line counts, and `503` if Docker cannot read the logs.
 
 ## Mod Management
 

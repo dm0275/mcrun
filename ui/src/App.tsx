@@ -20,6 +20,8 @@ import {
   setLANDiscovery,
   uploadPrismZip,
 } from './api';
+import { CopyButton } from './CopyButton';
+import { ServerLogs } from './ServerLogs';
 import './App.css';
 
 interface CreateFormState {
@@ -668,7 +670,7 @@ interface ServerWorkspaceProps {
   rconConflict?: ServerInfo;
 }
 
-const workspaceSections = ['Overview', 'Mods', 'Folders', 'Console', 'Settings'] as const;
+const workspaceSections = ['Overview', 'Mods', 'Folders', 'Console', 'Logs', 'Settings'] as const;
 
 const editTabs = [
   { id: 'settings', label: 'Server settings' },
@@ -971,20 +973,9 @@ function ServerWorkspace({
               </dl>
               <section className="world-connection" aria-labelledby={connectionHeading}>
                 <h3 id={connectionHeading}>Connect to this server</h3>
-                {gameAddress ? (
-                  <>
-                    <label>
-                      Server address
-                      <input
-                        value={gameAddress}
-                        readOnly
-                        onFocus={(event) => event.currentTarget.select()}
-                        onClick={(event) => event.currentTarget.select()}
-                      />
-                    </label>
-                    <p>Enter this address in Minecraft under Multiplayer → Direct Connection.</p>
-                  </>
-                ) : <p>Game port unavailable.</p>}
+                {gameAddress
+                  ? <ServerAddress key={gameAddress} address={gameAddress} />
+                  : <p>Game port unavailable.</p>}
               </section>
               {meta?.prismForgeVersion && <p className="muted">Prism pack requests Forge {meta.prismForgeVersion}.</p>}
             </>
@@ -999,6 +990,9 @@ function ServerWorkspace({
             </>
           )}
           {section === 'Console' && <ServerConsole server={server} />}
+          {section === 'Logs' && (
+            lifecycleBusy ? <p role="status">Waiting for the server…</p> : <ServerLogs server={server} />
+          )}
           {section === 'Settings' && (
             <>
               <dl className="world-facts">
@@ -1506,6 +1500,22 @@ function slugifyWorldName(name: string): string {
 
 function displayVersion(version: string) {
   return version.replace(/^(forge|fabric)-/i, '');
+}
+
+function ServerAddress({ address }: { address: string }) {
+  const text = useRef<HTMLElement>(null);
+  return (
+    <>
+      <div className="server-address">
+        <code ref={text}>{address}</code>
+        <CopyButton text={text} label="Copy server address" />
+      </div>
+      <p>
+        In Minecraft, go to <strong>Multiplayer → Add Server</strong> to save this server,
+        or <strong>Direct Connection</strong> to join immediately.
+      </p>
+    </>
+  );
 }
 
 function ServerStatus({ status = 'unknown' }: { status?: string }) {

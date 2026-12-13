@@ -20,7 +20,7 @@ export interface CreateServerPayload {
   rconPassword?: string;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function fetchAPI(path: string, init?: RequestInit) {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
       'Content-Type': 'application/json',
@@ -39,6 +39,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(message);
   }
 
+  return response;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetchAPI(path, init);
   if (response.status === 204) {
     return {} as T;
   }
@@ -141,6 +146,15 @@ export interface ModSpec {
 
 export function listServers() {
   return request<ServerInfo[]>(`/servers`);
+}
+
+export async function getServerLogs(world: string, tail: number, signal: AbortSignal) {
+  const response = await fetchAPI(`/servers/${encodeURIComponent(world)}/logs?tail=${tail}`, { signal });
+  if (response.status === 204) return null;
+  return {
+    text: await response.text(),
+    truncated: response.headers.get('X-Logs-Truncated') === 'true',
+  };
 }
 
 export function getCapabilities() {
