@@ -1,0 +1,10 @@
+services:
+  mcrun:
+    networks:
+      - default
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: ${MCRUN_PROXY_NETWORK:?Set MCRUN_PROXY_NETWORK to the existing proxy network name}

@@ -38,6 +38,18 @@ make status
 
 Open `http://<host-ip>:<web-port>` using the bind address and `MCRUN_WEB_PORT`, which defaults to `8080`. You can store `MCRUN_BIND_IP` in the repo's `.env` file for future deployments. The deployment uses the same `MCRUN_DIR` and other Compose settings. Use `make deploy` with the desired release tag when upgrading or rolling back. If you previously started the dashboard with `docker run`, stop that container before starting the Compose deployment and reuse its data directory and web port.
 
+### Connect a reverse proxy on the same Docker host
+
+Start the proxy stack first so its network exists. Pass the network name to Make each time you run `deploy`, `up`, or `rebuild`, or export it in your shell. Make selects [compose.proxy.yaml](compose.proxy.yaml) before Compose reads `.env`, so setting the network name in `.env` alone has no effect.
+
+```bash
+make deploy TAG=v0.9.0 MCRUN_BIND_IP=127.0.0.1 MCRUN_PROXY_NETWORK=lan_proxy
+```
+
+Use `http://mcrun:8080` as the proxy upstream for both the dashboard and API. The example binds the host port to loopback. Keep your existing LAN bind IP if you also want direct access. The proxy always uses container port 8080, even when `MCRUN_WEB_PORT` changes.
+
+Only the dashboard joins the proxy network. Use a trusted network because other containers on it can reach the management API. Game ports and LAN discovery settings stay unchanged. To return to standalone mode, unset `MCRUN_PROXY_NETWORK` and redeploy with the desired bind IP.
+
 ### Test the dashboard
 
 From the repository root, install the UI dependencies and Chromium, then run the browser tests. The tests start Vite and mock the API in the browser. [Playwright browser setup](https://playwright.dev/docs/browsers)

@@ -4,6 +4,13 @@ COMPOSE ?= docker compose
 MCRUN_IMAGE ?= dm0275/mcrun
 TAG ?=
 
+DEPLOY_FILES := -f compose.yaml -f compose.deploy.yaml
+SOURCE_FILES :=
+ifneq ($(strip $(MCRUN_PROXY_NETWORK)),)
+DEPLOY_FILES += -f compose.proxy.yaml
+SOURCE_FILES := -f compose.yaml -f compose.proxy.yaml
+endif
+
 .PHONY: help build docker-push deploy up restart rebuild stop down logs status
 
 help: ## List available targets
@@ -26,21 +33,21 @@ define sync-announcer
 endef
 
 deploy: export MCRUN_DEPLOY_IMAGE = $(MCRUN_IMAGE):$(strip $(TAG))
-deploy: ## Pull and start a published dashboard image (requires TAG and MCRUN_BIND_IP)
+deploy: ## Deploy with TAG and MCRUN_BIND_IP, optionally MCRUN_PROXY_NETWORK
 	$(if $(strip $(TAG)),,$(error Usage: make deploy TAG=<version>))
-	$(COMPOSE) -f compose.yaml -f compose.deploy.yaml up -d --pull always mcrun
-	$(call sync-announcer,-f compose.yaml -f compose.deploy.yaml)
+	$(COMPOSE) $(DEPLOY_FILES) up -d --pull always mcrun
+	$(call sync-announcer,$(DEPLOY_FILES))
 
 up: ## Start the dashboard in the background
-	$(COMPOSE) up -d mcrun
-	$(call sync-announcer)
+	$(COMPOSE) $(SOURCE_FILES) up -d mcrun
+	$(call sync-announcer,$(SOURCE_FILES))
 
 restart: ## Restart the dashboard with its current image and settings
 	$(COMPOSE) restart mcrun
 
 rebuild: ## Build the image and recreate the dashboard
-	$(COMPOSE) up -d --build --force-recreate mcrun
-	$(call sync-announcer)
+	$(COMPOSE) $(SOURCE_FILES) up -d --build --force-recreate mcrun
+	$(call sync-announcer,$(SOURCE_FILES))
 
 stop: ## Stop the dashboard and announcer
 	$(COMPOSE) --profile '*' stop mcrun _lan-announcer
