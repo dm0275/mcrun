@@ -10,7 +10,8 @@ export interface CreateServerPayload {
   minMemory?: string;
   port?: string;
   seed?: string;
-  curseForgeMods?: string[];
+  mods?: ModSpec[];
+  files?: File[];
   prismImportId?: string;
   prismMods?: string[];
   prismMountDirs?: string[];
@@ -23,7 +24,7 @@ export interface CreateServerPayload {
 async function fetchAPI(path: string, init?: RequestInit) {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
-      'Content-Type': 'application/json',
+      ...(init?.body instanceof FormData ? { 'X-Mcrun-Upload': '1' } : { 'Content-Type': 'application/json' }),
     },
     ...init,
   });
@@ -51,30 +52,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+function serverBody(config: object, files?: File[]) {
+  if (!files?.length) return JSON.stringify(config);
+  const form = new FormData();
+  form.append('config', JSON.stringify(config));
+  files.forEach((file) => form.append('files', file));
+  return form;
+}
+
 export function createServer(payload: CreateServerPayload) {
-  const body = {
-    worldName: payload.worldName,
-    type: payload.type,
-    version: payload.version,
-    maxMemory: payload.maxMemory,
-    minMemory: payload.minMemory,
-    port: payload.port,
-    seed: payload.seed,
-    mods: payload.curseForgeMods?.map((specifier) => ({
-      source: 'curseforge',
-      curseforge: parseModSpecifier(specifier),
-    })),
-    prismImportId: payload.prismImportId,
-    prismMods: payload.prismMods,
-    prismMountDirs: payload.prismMountDirs,
-    showInLanGames: payload.showInLanGames,
-    enableRcon: payload.enableRcon,
-    rconPort: payload.rconPort,
-    rconPassword: payload.rconPassword,
-  };
+  const { files, ...body } = payload;
   return request<{ status: string; worldName: string; warning?: string }>(`/servers`, {
     method: 'POST',
-    body: JSON.stringify(body),
+    body: serverBody(body, files),
   });
 }
 
@@ -131,6 +121,10 @@ export interface ServerMetadata {
 }
 
 export interface ModSpec {
+  fileName?: string;
+  sha256?: string;
+  disabled?: boolean;
+  modrinth?: { projectId: string; versionId: string; version: string };
   name?: string;
   source: string;
   url?: string;
@@ -196,10 +190,12 @@ export function deleteServer(worldName: string) {
 }
 
 export interface UpdateServerPayload {
+  expectedUpdatedAt?: string;
   worldName: string;
   maxMemory?: string;
   minMemory?: string;
-  curseForgeMods?: string[];
+  mods?: ModSpec[];
+  files?: File[];
   disabledPrismMods?: string[];
   enableRcon?: boolean;
   rconPort?: string;
@@ -207,38 +203,10 @@ export interface UpdateServerPayload {
 }
 
 export function updateServer(payload: UpdateServerPayload) {
-  const body: any = {};
-  if (payload.maxMemory !== undefined) {
-    body.maxMemory = payload.maxMemory;
-  }
-  if (payload.minMemory !== undefined) {
-    body.minMemory = payload.minMemory;
-  }
-  if (payload.curseForgeMods) {
-    body.mods = payload.curseForgeMods.map((specifier) => ({
-      source: 'curseforge',
-      curseforge: parseModSpecifier(specifier),
-    }));
-  }
-  if (payload.disabledPrismMods !== undefined) {
-    body.disabledPrismMods = payload.disabledPrismMods;
-  }
-  if (payload.enableRcon !== undefined) {
-    body.enableRcon = payload.enableRcon;
-  }
-  if (payload.rconPort !== undefined) {
-    body.rconPort = payload.rconPort;
-  }
-  if (payload.rconPassword !== undefined) {
-    body.rconPassword = payload.rconPassword;
-  }
-
-  return request<{ status: string; worldName: string }>(
-    `/servers/${encodeURIComponent(payload.worldName)}`,
-    {
-      method: 'PATCH',
-      body: JSON.stringify(body),
-    },
+  const { worldName, files, ...config } = payload;
+  return request<{ status: string; worldName: string; metadata: ServerMetadata }>(
+    `/servers/${encodeURIComponent(worldName)}`,
+    { method: 'PATCH', body: serverBody(config, files) },
   );
 }
 
@@ -249,12 +217,29 @@ export function sendRconCommand(worldName: string, command: string) {
   });
 }
 
-function parseModSpecifier(spec: string) {
-  const [projectAndFile, version] = spec.split('@');
-  const [projectIdStr, fileIdStr] = projectAndFile.split(':');
-  return {
-    projectId: Number(projectIdStr.trim()),
-    fileId: fileIdStr ? Number(fileIdStr.trim()) : undefined,
-    gameVersion: version?.trim() ?? '',
-  };
+export interface ModrinthProject {
+  project_id: string;
+  title: string;
+  description: string;
+}
+
+export interface ModrinthVersion {
+  id: string;
+  version_number: string;
+  version_type: string;
+}
+
+export interface ModTarget {
+  loader: string;
+  gameVersion: string;
+}
+
+export function searchMods(target: ModTarget, q: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ ...target, q });
+  return request<ModrinthProject[]>(`/mods/modrinth/search?${params}`, { signal });
+}
+
+export function modVersions(target: ModTarget, projectId: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ ...target, projectId });
+  return request<ModrinthVersion[]>(`/mods/modrinth/versions?${params}`, { signal });
 }

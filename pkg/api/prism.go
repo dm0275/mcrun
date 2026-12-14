@@ -195,7 +195,7 @@ func checkPrismVersions(pack *minecraft.PrismArchive) error {
 	return nil
 }
 
-func (s *Server) createPrismServer(w http.ResponseWriter, req CreateServerRequest, cfg *minecraft.MinecraftConfig) {
+func (s *Server) createPrismServer(w http.ResponseWriter, r *http.Request, req CreateServerRequest, cfg *minecraft.MinecraftConfig) {
 	if !prismWorldName.MatchString(cfg.WorldName) || strings.EqualFold(cfg.WorldName, "cache") {
 		writeError(w, http.StatusBadRequest, "choose a world name starting with a letter or number and using only letters, numbers, dots, underscores or hyphens")
 		return
@@ -303,7 +303,7 @@ func (s *Server) createPrismServer(w http.ResponseWriter, req CreateServerReques
 		writeError(w, http.StatusInternalServerError, "failed to install Prism server")
 		return
 	}
-	if !s.prepareServer(w, cfg) {
+	if !s.prepareServer(w, r.Context(), cfg) {
 		return
 	}
 	prepared = true

@@ -1,0 +1,61 @@
+.mod-manager, .mod-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.create-form .mod-manager {
+  padding-block: .9rem;
+  border-block: 1px solid var(--line);
+}
+.mod-manager h3 { display: flex; align-items: center; gap: .45rem; font-size: 1rem; }
+.mod-manager .pill {
+  background: var(--moss-surface);
+  color: var(--accent);
+  padding: .1rem .45rem;
+  border-radius: 1rem;
+}
+.mod-manager > p, .mod-picker > p { font-size: .86rem; }
+.mod-picker { padding: 1rem; overflow-y: auto; overscroll-behavior: contain; }
+.server-edit-tabs [aria-pressed='true'] { border-bottom-color: var(--accent); color: var(--text); }
+.mod-rows {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  font-size: .9rem;
+  overflow-y: auto;
+  max-height: 45vh;
+  overscroll-behavior: contain;
+}
+.mod-rows li, .version-choice, .mod-save {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem;
+}
+.mod-rows li { padding: .65rem .2rem; border-bottom: 1px solid var(--line); }
+.mod-rows li:last-child { border-bottom: 0; }
+.mod-rows button { font-size: .82rem; padding: .35rem .65rem; }
+.mod-info { flex: 1 1 10rem; min-width: 0; }
+.mod-info small { display: block; color: var(--muted); margin-top: .15rem; font-size: .8rem; }
+.mod-drop {
+  display: grid;
+  gap: .65rem;
+  justify-items: center;
+  padding: 1.6rem .6rem;
+  background: var(--stone);
+  border: 2px dashed var(--line);
+  border-radius: var(--edge);
+}
+.mod-drop.dragging { border-color: var(--accent); background: var(--moss-surface); }
+.version-choice { width: 100%; }
+.version-choice select { flex: 1; }
+.catalog-results { max-height: 38vh; }
+.mod-save {
+  padding: .65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--edge);
+  background: var(--stone);
+}
+.mod-save span { margin-right: auto; font-size: .85rem; }

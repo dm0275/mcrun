@@ -13,7 +13,6 @@ type MinecraftConfig struct {
 	WorldName         string
 	WorldDir          string
 	ModsDir           string
-	ModCacheDir       string
 	RootDir           string
 	Version           string
 	Port              string
@@ -32,7 +31,6 @@ type MinecraftConfig struct {
 	ImportedMods      []string
 	Mods              []mods.Spec
 	ExistingMods      []mods.Spec
-	CurseForgeAPIKey  string
 	ServerType        string
 	EnableRcon        bool
 	RconPort          string
@@ -50,7 +48,6 @@ func NewMinecraftConfig() *MinecraftConfig {
 		GameMode:          "0",
 		EnableCmdBlock:    false,
 		LocalServerConfig: true,
-		CurseForgeAPIKey:  os.Getenv("CURSEFORGE_API_KEY"),
 		ServerType:        "vanilla",
 		EnableRcon:        false,
 		RconPort:          "25575",
@@ -68,7 +65,6 @@ func NewMinecraftForgeConfig() *MinecraftConfig {
 		GameMode:          "0",
 		EnableCmdBlock:    true,
 		LocalServerConfig: true,
-		CurseForgeAPIKey:  os.Getenv("CURSEFORGE_API_KEY"),
 		ServerType:        "forge",
 		EnableRcon:        false,
 		RconPort:          "25575",
@@ -86,7 +82,6 @@ func NewMinecraftFabricConfig() *MinecraftConfig {
 		GameMode:          "0",
 		EnableCmdBlock:    true,
 		LocalServerConfig: true,
-		CurseForgeAPIKey:  os.Getenv("CURSEFORGE_API_KEY"),
 		ServerType:        "fabric",
 		EnableRcon:        false,
 		RconPort:          "25575",
@@ -118,7 +113,6 @@ func SetupDirectories(mcconfig *MinecraftConfig) error {
 	mcconfig.McRunDir = mcrunDir
 	mcconfig.WorldDir = filepath.Join(serverRoot, "world")
 	mcconfig.ModsDir = filepath.Join(serverRoot, "mods")
-	mcconfig.ModCacheDir = filepath.Join(mcrunDir, "cache", "mods")
 	mcconfig.RootDir = serverRoot
 
 	if mcconfig.LocalServerConfig {

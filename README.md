@@ -7,7 +7,7 @@
 - **Web dashboard** for creating, starting, stopping, and configuring servers and sending console commands over RCON.
 - **HTTP API** for managing servers from scripts and other tools.
 - **CLI** for running and managing servers from a terminal.
-- **Mod management** for importing Prism Launcher ZIPs, downloading CurseForge mods, and mounting server folders.
+- **Mod management** for searching Modrinth, uploading local JARs, and managing bundled Prism mods.
 
 ## Run the dashboard with Docker
 
@@ -253,8 +253,10 @@ Response:
       "port": "25565",
       "mods": [
         {
-          "source": "curseforge",
-          "curseforge": { "projectId": 238222, "gameVersion": "1.20.1" }
+          "source": "modrinth",
+          "name": "Example",
+          "fileName": "example-2.0.jar",
+          "modrinth": { "projectId": "example", "versionId": "release2", "version": "2.0" }
         }
       ],
       "createdAt": "2024-07-15T17:00:00Z",
@@ -276,39 +278,22 @@ An exited container can still show startup errors. Stopping a server through mcr
 
 ## Mod Management
 
-You can keep copying `.jar` files directly into the server’s `mods` folder, or you can ask `mcrun` to download them from CurseForge during provisioning.
+Choose **Add mods** in **New server** or open an existing server’s **Mods** tab. Forge and Fabric servers use the same mod manager in both places.
 
-1. Create a CurseForge API key and set it as an environment variable:
+- **Modrinth** — Search by name or paste a Modrinth project URL. Choose **Versions** to see files for the server’s loader and Minecraft version. The newest compatible release is preselected. You can explicitly choose a prerelease. mcrun pins the selected version and checks the downloaded JAR against its published SHA-512 digest. No API key is needed.
+- **Upload files** — Drop one or more local `.jar` files or choose **Browse files**. mcrun checks the archive and rejects obvious loader mismatches. Check local mods for game version and server compatibility yourself.
+- **CurseForge (deferred)** — Search, ID-based downloads, manifest imports and API key configuration are unavailable. Previously installed JARs remain manageable. You can upload a trusted JAR you already have.
 
-   ```bash
-   export CURSEFORGE_API_KEY=<your-key>
-   ```
+Choose **Add** to review the selection, then **Create server** or **Save changes** to install it. Local files stay in the browser until you submit. You can disable, re-enable or remove managed JARs. Disabling keeps a copy outside the active `mods/` folder. Files copied directly into `mods/` remain unmanaged. On a running server, choose **Restart now** or **Later**. Changes take effect at the next start.
 
-2. Include one or more `projectID[@gameVersion]` entries when starting servers from the CLI. If you omit `@gameVersion`, `mcrun` infers it from the server version (e.g., `forge-1.20.1` ⇒ `1.20.1`) and selects the newest compatible file. 
+Only install trusted mods. JARs execute code on the server. Add required dependencies separately and check **Logs** for loading errors. The default limit is 128 MiB per JAR, configurable with `MCRUN_MOD_MAX_UPLOAD_MIB` (1–512 MiB). An upload request can contain up to 100 files and 512 MiB including form data.
 
-   ```bash
-   ./mcrun forge start \
-     --world-name my-forge-world \
-     --curseforge-mod 238222@1.20.1 \
-     --curseforge-mod 306612
-   ```
+### Mod API
 
-3. Or supply mods via the API:
-
-   ```json
-   {
-     "worldName": "my-forge-world",
-     "type": "forge",
-     "mods": [
-       {
-         "source": "curseforge",
-         "curseforge": { "projectId": 238222, "gameVersion": "1.20.1" }
-       }
-     ]
-   }
-   ```
-
-Existing mods inside the `mods` directory are left untouched; remote downloads are only added if the target file is missing. Downloaded files are cached under `~/.mcrun/cache/mods` and hard-linked (or copied) into each world, so repeated server creations reuse the cached artifacts.
+- `GET /mods/modrinth/search?q=example&loader=forge&gameVersion=1.20.1` returns matching projects.
+- `GET /mods/modrinth/versions?projectId=example&loader=forge&gameVersion=1.20.1` lists compatible versions. Use the project and version IDs in `mods` as shown in the server response above.
+- `POST /servers` and `PATCH /servers/{world}` accept JSON or a multipart form with a JSON `config` field and repeated `files` fields for local JARs. Browser uploads send `X-Mcrun-Upload: 1`.
+- On PATCH, omit `mods` to keep the managed selection and append uploads. If supplied, `mods` is the full desired managed list before new uploads. Provide the server’s latest `updatedAt` as `expectedUpdatedAt` to reject stale edits with HTTP 409. Bundled Prism toggles use `disabledPrismMods` separately.
 
 ### Import a Prism Launcher instance
 
@@ -318,7 +303,7 @@ Prism import creates a fresh world for **Minecraft 1.20.1 with Forge**. The defa
 
 ZIP uploads default to **2 GiB**. Set `MCRUN_PRISM_MAX_UPLOAD_MIB` to override the cap in MiB, such as `1024` for 1 GiB. Archives are checked against a separate 2 GiB expanded-size limit and 20,000-entry limit. Unused uploads expire after 30 minutes.
 
-For an imported server, open **Edit server config → Mods** and uncheck any JAR under **Bundled Prism mods**. Save and restart the server to apply the change. Recheck the JAR to restore it on the next start.
+For an imported server, open **Mods** and choose **Disable** or **Enable** on a bundled Prism JAR. Save and restart the server to apply the change.
 
 ### Add a server folder
 

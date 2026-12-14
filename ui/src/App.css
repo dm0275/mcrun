@@ -210,7 +210,6 @@
   padding-block: 1rem;
 }
 .workspace-section > input[type='search'],
-.server-edit-mod-filter { max-width: 24rem; }
 .world-facts {
   display: flex;
   flex-wrap: wrap;
@@ -255,13 +254,11 @@
   color: var(--accent);
 }
 
-.workspace-mods,
 .workspace-folders {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.workspace-mods li,
 .workspace-folders li {
   display: flex;
   justify-content: space-between;
@@ -271,7 +268,6 @@
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
-.workspace-mods li span { color: var(--muted); font-size: .82rem; }
 .workspace-alert,
 .workspace-notice {
   padding: .55rem .7rem;
@@ -381,7 +377,6 @@ body:has(.modal[open]) { overflow: hidden; }
   gap: .8rem;
 }
 .server-edit-grid > * { min-width: 0; }
-.server-edit-mods { display: grid; gap: .8rem; }
 .server-edit-scroll [hidden] { display: none; }
 .server-edit-folders { max-width: 36rem; }
 .server-editor-footer {
@@ -439,18 +434,6 @@ body:has(.modal[open]) { overflow: hidden; }
   max-height: 14rem;
   overflow-y: auto;
 }
-.server-edit-scroll .mod-list { max-height: none; overflow: visible; }
-ul.mod-list { margin: 0; padding-inline-start: 1.25rem; }
-.mod-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: .5rem;
-  padding: .35rem;
-  border-bottom: 1px solid var(--line);
-}
-.mod-name { font-weight: 650; }
-.mod-meta,
 .helper-text {
   color: var(--muted);
   font-size: .8rem;

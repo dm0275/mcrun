@@ -34,9 +34,6 @@ func NewFabricStartCmd() *cobra.Command {
 				utils.CheckErr(err)
 			}
 
-			err = minecraft.SyncMods(mcConfig)
-			utils.CheckErr(err)
-
 			err = minecraft.SaveServerMetadata(mcConfig)
 			utils.CheckErr(err)
 

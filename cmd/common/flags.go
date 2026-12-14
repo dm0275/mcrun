@@ -20,13 +20,13 @@ func ConfigureCommonFlags(cmd *cobra.Command, mcconfig *minecraft.MinecraftConfi
 	cmd.Flags().BoolVarP(&mcconfig.EnableCmdBlock, "enable-cmd-block", "", mcconfig.EnableCmdBlock, "Enable Command block")
 	cmd.Flags().StringVarP(&mcconfig.GameMode, "gamemode", "", mcconfig.GameMode, "Gamemode: Survival mode is gametype=0, Creative is gametype=1, Adventure is gametype=2, and Spectator is gametype=3")
 	cmd.Flags().StringSliceVarP(&mcconfig.MountDirs, "mound-dirs", "", []string{}, "Specifies the local directories that should be mounted")
-	cmd.Flags().StringVar(&mcconfig.CurseForgeAPIKey, "curseforge-api-key", mcconfig.CurseForgeAPIKey, "API key for CurseForge downloads (defaults to CURSEFORGE_API_KEY env var)")
-	cmd.Flags().Var(newCurseForgeModFlag(&mcconfig.Mods), "curseforge-mod", "Fetch a mod from CurseForge using projectID[@gameVersion] (repeatable)")
+	cmd.Flags().Var(deferredCurseForgeFlag{}, "curseforge-mod", "CurseForge downloads are deferred")
 }
 
 // AssignStartPorts reuses saved settings unless the caller supplies a flag.
 func AssignStartPorts(cmd *cobra.Command, cfg *minecraft.MinecraftConfig, meta *minecraft.ServerMetadata) error {
 	if meta != nil {
+		cfg.Mods = meta.Mods
 		if !cmd.Flags().Changed("port") && meta.Port != "" {
 			cfg.Port = meta.Port
 		}

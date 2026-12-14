@@ -7,6 +7,7 @@ import (
 
 	"github.com/dm0275/mcrun/pkg/minecraft"
 	"github.com/dm0275/mcrun/pkg/mods"
+	"github.com/dm0275/mcrun/pkg/mods/curseforge"
 )
 
 var errWorldNameRequired = errors.New("worldName is required")
@@ -27,7 +28,6 @@ type CreateServerRequest struct {
 	ShowInLANGames    *bool       `json:"showInLanGames"`
 	MountDirs         []string    `json:"mountDirs"`
 	Mods              []mods.Spec `json:"mods"`
-	CurseForgeAPIKey  string      `json:"curseForgeApiKey"`
 	PrismImportID     string      `json:"prismImportId"`
 	PrismMods         []string    `json:"prismMods"`
 	PrismMountDirs    []string    `json:"prismMountDirs"`
@@ -100,11 +100,14 @@ func (r CreateServerRequest) ToMinecraftConfig() (*minecraft.MinecraftConfig, er
 	if strings.TrimSpace(r.RconPassword) != "" {
 		cfg.RconPassword = r.RconPassword
 	}
-	if strings.TrimSpace(r.CurseForgeAPIKey) != "" {
-		cfg.CurseForgeAPIKey = strings.TrimSpace(r.CurseForgeAPIKey)
-	}
 	for _, modSpec := range r.Mods {
 		modSpec = modSpec.Normalized()
+		if modSpec.Source == mods.SourceCurseForge {
+			return nil, curseforge.ErrDeferred
+		}
+		if modSpec.Source == mods.SourceLocal && modSpec.OpenUpload == nil {
+			return nil, errors.New("local mods require a JAR upload")
+		}
 		if err := modSpec.Validate(); err != nil {
 			return nil, err
 		}

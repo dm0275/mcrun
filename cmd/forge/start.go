@@ -53,14 +53,6 @@ func NewForgeStartCmd() *cobra.Command {
 				utils.CheckErr(err)
 			}
 
-			switch {
-			case mcConfig.PrismForgeVersion == "":
-				err = minecraft.SyncMods(mcConfig)
-			case cmd.Flags().Changed("curseforge-mod"):
-				err = minecraft.SyncPrismManagedMods(mcConfig)
-			}
-			utils.CheckErr(err)
-
 			err = minecraft.SaveServerMetadata(mcConfig)
 			utils.CheckErr(err)
 
@@ -87,14 +79,10 @@ func applyPrismSettings(cmd *cobra.Command, cfg *minecraft.MinecraftConfig, meta
 	cfg.Image = meta.Image
 	cfg.PrismForgeVersion = meta.PrismForgeVersion
 	cfg.ImportedMods = meta.ImportedMods
-	cfg.ExistingMods = meta.Mods
 	for _, mount := range meta.MountDirs {
 		if !slices.Contains(cfg.MountDirs, mount) {
 			cfg.MountDirs = append(cfg.MountDirs, mount)
 		}
-	}
-	if !cmd.Flags().Changed("curseforge-mod") {
-		cfg.Mods = meta.Mods
 	}
 	if !cmd.Flags().Changed("min-memory") && meta.MinMemory != "" {
 		cfg.MinMemory = meta.MinMemory

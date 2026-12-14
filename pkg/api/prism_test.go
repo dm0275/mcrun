@@ -20,7 +20,6 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	t.Setenv("MCRUN_DIR", home)
 	t.Setenv("MCRUN_PRISM_MAX_UPLOAD_MIB", "")
 	t.Setenv("TMPDIR", t.TempDir())
-	t.Setenv("CURSEFORGE_API_KEY", "")
 	bin := t.TempDir()
 	docker := "#!/bin/sh\nif [ \"$1\" = inspect ]; then exit 1; fi\n" +
 		"printf '%s\\n' \"$*\" >> \"$MCRUN_TEST_DOCKER_CALLS\"\n"

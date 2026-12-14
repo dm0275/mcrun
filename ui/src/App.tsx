@@ -1,7 +1,7 @@
-import { Dispatch, FormEvent, KeyboardEvent, ReactNode, SetStateAction, useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { FormEvent, KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { Modal } from './Modal';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import JSZip from 'jszip';
+import { ModManager, ModSelection, initialMods } from './ModManager';
 import {
   addServerMount,
   createServer,
@@ -9,7 +9,7 @@ import {
   discardPrismImport,
   getCapabilities,
   listServers,
-  ModSpec,
+  UpdateServerPayload,
   ServerInfo,
   ServerMetadata,
   ServerType,
@@ -31,46 +31,18 @@ interface CreateFormState {
   maxMemory: string;
   port: string;
   seed: string;
-  mods: string;
+  selection: ModSelection;
   showInLanGames: boolean;
   enableRcon: boolean;
   rconPort: string;
   rconPassword: string;
 }
 
-interface UpdateServerInput {
-  worldName: string;
-  maxMemory?: string;
-  minMemory?: string;
-  mods?: ModInput[];
-  disabledPrismMods?: string[];
-  enableRcon?: boolean;
-  rconPort?: string;
-  rconPassword?: string;
-}
-
 interface EditFormState {
   maxMemory: string;
-  mods: ModInput[];
-  disabledPrismMods: Set<string>;
-  newMod: ModDraft;
-  addError: string | null;
   enableRcon: boolean;
   rconPort: string;
   rconPassword: string;
-}
-
-interface ModInput {
-  projectId: number;
-  fileId?: number;
-  version?: string;
-  name?: string;
-}
-
-interface ModDraft {
-  projectId: string;
-  fileId: string;
-  version: string;
 }
 
 const initialCreateState: CreateFormState = {
@@ -80,7 +52,7 @@ const initialCreateState: CreateFormState = {
   maxMemory: '3G',
   port: '',
   seed: '',
-  mods: '',
+  selection: initialMods(),
   showInLanGames: true,
   enableRcon: true,
   rconPort: '',
@@ -102,7 +74,6 @@ function togglePrismSelection(previous: Set<string>, item: string, checked: bool
 export default function App() {
   const [createForm, setCreateForm] = useState<CreateFormState>(initialCreateState);
   const queryClient = useQueryClient();
-  const [manifestError, setManifestError] = useState<string | null>(null);
   const [selectedWorld, setSelectedWorld] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [prismMods, setPrismMods] = useState<Set<string>>(new Set());
@@ -121,6 +92,8 @@ export default function App() {
     },
   });
   const prism = prismUpload.data;
+  const incompatibleSelection = !prism && createForm.type === 'vanilla' &&
+    (createForm.selection.mods.length > 0 || createForm.selection.files.length > 0);
   const visibleMountDirs = prism?.mountDirs.filter((dir) => dir.toLowerCase().includes(folderFilter.trim().toLowerCase())) ?? [];
 
   const { data: capabilities } = useQuery({
@@ -141,7 +114,8 @@ export default function App() {
         minMemory: createForm.maxMemory.trim() || undefined,
         port: createForm.port.trim() || undefined,
         seed: createForm.seed.trim() || undefined,
-        curseForgeMods: parseModsInput(createForm.mods),
+        mods: createForm.selection.mods,
+        files: createForm.selection.files,
         prismImportId: prism?.id,
         prismMods: prism ? Array.from(prismMods) : undefined,
         prismMountDirs: prism ? Array.from(prismMountDirs) : undefined,
@@ -177,21 +151,8 @@ export default function App() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: (payload: UpdateServerInput) =>
-      updateServer({
-        worldName: payload.worldName,
-        maxMemory: payload.maxMemory,
-        minMemory: payload.minMemory ?? payload.maxMemory,
-        curseForgeMods: payload.mods?.map(formatModInput),
-        disabledPrismMods: payload.disabledPrismMods,
-        enableRcon: payload.enableRcon,
-        rconPort: payload.rconPort,
-        rconPassword: payload.rconPassword,
-      }),
-    onSuccess: () => {
-      // Invalidate queries - refetch will happen in onUpdate handler
-      queryClient.invalidateQueries({ queryKey: ['servers'] });
-    },
+    mutationFn: updateServer,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['servers'] }),
   });
 
   const restartMutation = useMutation({
@@ -230,7 +191,7 @@ export default function App() {
 
   const onSubmitCreate = (event: FormEvent) => {
     event.preventDefault();
-    if (!createForm.worldName.trim() || prismUpload.isPending) {
+    if (!createForm.worldName.trim() || prismUpload.isPending || incompatibleSelection) {
       return;
     }
     createMutation.mutate(undefined, {
@@ -269,26 +230,6 @@ export default function App() {
           </div>
           <form className="create-form" onSubmit={onSubmitCreate}>
             <label>
-              Import CurseForge manifest (.json or .zip)
-              <input
-                type="file"
-                accept="application/json,.json,application/zip,.zip"
-                disabled={prismUpload.isPending || Boolean(prism) || createMutation.isPending}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) {
-                    return;
-                  }
-                  parseManifestFile(file, setCreateForm, setManifestError);
-                }}
-              />
-              <small className="helper-text">
-                Prefills world, server type, and mods using a CurseForge modpack manifest.
-              </small>
-            </label>
-            {manifestError && <p className="error">{manifestError}</p>}
-
-            <label>
               Import Prism Launcher ZIP
               <input
                 type="file"
@@ -298,7 +239,6 @@ export default function App() {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
                   if (file) {
-                    setManifestError(null);
                     prismUpload.mutate(file);
                   }
                 }}
@@ -495,17 +435,15 @@ export default function App() {
               </label>
             </div>
 
-            <label>
-              CurseForge mods (comma separated `projectId:fileId`)
-              <textarea
-                rows={3}
-                value={createForm.mods}
-                onChange={(e) => setCreateForm({ ...createForm, mods: e.target.value })}
-                placeholder="238222:6570130"
-              />
-            </label>
+            <ModManager
+              loader={prism ? 'forge' : createForm.type}
+              version={prism?.minecraftVersion || createForm.version}
+              selection={createForm.selection}
+              onChange={(selection) => setCreateForm((prev) => ({ ...prev, selection }))}
+              busy={createMutation.isPending || prismUpload.isPending}
+            />
 
-            <button type="submit" className="btn-primary" disabled={createMutation.isPending || prismUpload.isPending}>
+            <button type="submit" className="btn-primary" disabled={createMutation.isPending || prismUpload.isPending || incompatibleSelection}>
               {createMutation.isPending ? (
                 <>
                   <span className="spinner-small"></span>
@@ -579,8 +517,6 @@ export default function App() {
             actionError={lifecycleAction?.error?.message ?? null}
             onUpdate={async (payload, options) => {
               await updateMutation.mutateAsync(payload);
-              // Wait for query refetch to complete to ensure fresh data
-              await queryClient.refetchQueries({ queryKey: ['servers'] });
               options?.onSuccess?.();
             }}
             onRestart={(payload) => restartMutation.mutate(payload)}
@@ -652,7 +588,7 @@ interface ServerWorkspaceProps {
   onStart: () => void;
   onStop: () => void;
   onDelete: () => void;
-  onUpdate: (payload: UpdateServerInput, options?: { onSuccess?: () => void }) => void | Promise<void>;
+  onUpdate: (payload: UpdateServerPayload, options?: { onSuccess?: () => void }) => void | Promise<void>;
   onRestart: (payload: { worldName: string; status?: string }) => void;
   queryClient: ReturnType<typeof useQueryClient>;
   startBusy: boolean;
@@ -674,7 +610,6 @@ const workspaceSections = ['Overview', 'Mods', 'Folders', 'Console', 'Logs', 'Se
 
 const editTabs = [
   { id: 'settings', label: 'Server settings' },
-  { id: 'mods', label: 'Mods' },
   { id: 'folders', label: 'Folders' },
 ] as const;
 
@@ -727,7 +662,8 @@ function ServerWorkspace({
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteInitiated, setDeleteInitiated] = useState(false);
   const [editForm, setEditForm] = useState<EditFormState>(() => buildEditFormState(meta));
-  const [editModFilter, setEditModFilter] = useState('');
+  const [modDraft, setModDraft] = useState<ModSelection | null>(null);
+  const [modsSaved, setModsSaved] = useState(false);
   const [mountPath, setMountPath] = useState('');
   const mountArchive = useRef<HTMLInputElement>(null);
   const mountMutation = useMutation({
@@ -742,17 +678,6 @@ function ServerWorkspace({
     },
   });
   const editBusy = updateBusy || restartBusy || mountMutation.isPending;
-  const modSearch = editModFilter.trim().toLowerCase();
-  const bundledMods = meta?.importedMods ?? [];
-  const visibleBundledMods = bundledMods
-    .filter((name) => name.toLowerCase().includes(modSearch))
-    .sort(compareModNames);
-  const visibleManagedMods = editForm.mods
-    .map((mod, index) => ({ mod, index, name: modInputName(mod) }))
-    .filter(({ mod, name }) => [name, String(mod.projectId), mod.fileId?.toString() ?? '']
-      .some((value) => value.toLowerCase().includes(modSearch)))
-    .sort((a, b) => compareModNames(a.name, b.name));
-
   const isRunning = ['running', 'paused', 'restarting'].includes(server.status ?? '');
   const lifecycleBusy = startBusy || stopBusy || restartBusy;
   const startDisabled = lifecycleBusy || Boolean(portConflict || rconConflict);
@@ -787,8 +712,7 @@ function ServerWorkspace({
     setMountPath('');
     mountMutation.reset();
     setEditForm(buildEditFormState(meta));
-    setEditModFilter('');
-    setEditTab(section === 'Mods' ? 'mods' : section === 'Folders' ? 'folders' : 'settings');
+    setEditTab(section === 'Folders' ? 'folders' : 'settings');
     setIsEditing(true);
   };
 
@@ -815,77 +739,32 @@ function ServerWorkspace({
     setEditForm(buildEditFormState(meta));
   };
 
-  const handleRemoveMod = (index: number) => {
-    setEditForm((prev) => ({
-      ...prev,
-      mods: prev.mods.filter((_, i) => i !== index),
-    }));
-  };
-
-  const handleAddMod = () => {
-    const projectId = Number(editForm.newMod.projectId.trim());
-    const fileIdStr = editForm.newMod.fileId.trim();
-    const version = editForm.newMod.version.trim();
-
-    if (!Number.isInteger(projectId) || projectId <= 0) {
-      setEditForm((prev) => ({ ...prev, addError: 'Project ID must be a positive number' }));
-      return;
+  const saveMods = async () => {
+    if (!modDraft || editBusy) return;
+    resetRestart();
+    try {
+      await onUpdate({ worldName: server.worldName, ...modDraft }, {
+        onSuccess: () => {
+          setModDraft(null);
+          setModsSaved(true);
+          if (isRunning) setPendingRestart(true);
+        },
+      });
+    } catch {
+      // Keep the draft and selected files available for corrections or retry.
     }
-
-    if (!fileIdStr) {
-      setEditForm((prev) => ({ ...prev, addError: 'File ID is required' }));
-      return;
-    }
-
-    const parsedFileId = Number(fileIdStr);
-    if (!Number.isInteger(parsedFileId) || parsedFileId <= 0) {
-      setEditForm((prev) => ({ ...prev, addError: 'File ID must be a positive number' }));
-      return;
-    }
-    const fileId = parsedFileId;
-
-    const duplicate = editForm.mods.find(
-      (mod) => mod.projectId === projectId && mod.fileId === fileId,
-    );
-    if (duplicate) {
-      setEditForm((prev) => ({ ...prev, addError: 'Mod already added' }));
-      return;
-    }
-
-    const newMod: ModInput = {
-      projectId,
-      fileId,
-      version: version || undefined,
-    };
-
-    setEditForm((prev) => ({
-      ...prev,
-      mods: [...prev.mods, newMod],
-      newMod: { projectId: '', fileId: '', version: '' },
-      addError: null,
-    }));
   };
 
   const handleUpdateSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (editBusy) return;
     const normalizedMax = editForm.maxMemory.trim();
-    const modsList = editForm.mods;
-    const modsChanged = modsList.map(formatModInput).join(',') !==
-      modsFromMetadata(meta?.mods).map(formatModInput).join(',');
-    const disabledPrismMods = Array.from(editForm.disabledPrismMods);
-    const originalDisabled = new Set(meta?.disabledPrismMods);
-    const prismModsChanged = disabledPrismMods.length !== originalDisabled.size ||
-      disabledPrismMods.some((name) => !originalDisabled.has(name));
-
     try {
       await onUpdate(
         {
           worldName: server.worldName,
           maxMemory: normalizedMax || undefined,
           minMemory: normalizedMax || undefined,
-          mods: modsChanged ? modsList : undefined,
-          disabledPrismMods: prismModsChanged ? disabledPrismMods : undefined,
           enableRcon: editForm.enableRcon,
           rconPort: editForm.enableRcon ? editForm.rconPort.trim() || 'auto' : undefined,
           rconPassword: editForm.enableRcon ? editForm.rconPassword.trim() || undefined : undefined,
@@ -953,6 +832,7 @@ function ServerWorkspace({
         {!isEditing && pendingRestart && (
           <div className="workspace-alert workspace-restart" role="status">
             <strong>Restart required</strong>
+            <button type="button" onClick={() => setPendingRestart(false)}>Later</button>
             <button type="button" className="btn-secondary" disabled={startDisabled} onClick={handleRestart}>Restart now</button>
           </div>
         )}
@@ -980,7 +860,36 @@ function ServerWorkspace({
               {meta?.prismForgeVersion && <p className="muted">Prism pack requests Forge {meta.prismForgeVersion}.</p>}
             </>
           )}
-          {section === 'Mods' && <ServerMods metadata={meta} />}
+          {section === 'Mods' && (meta ? (
+            <>
+              <ModManager
+                loader={meta.type}
+                version={meta.version}
+                selection={modDraft ?? initialMods(meta)}
+                metadata={meta}
+                busy={editBusy || lifecycleBusy}
+                onChange={(selection) => {
+                  setModDraft(selection);
+                  setModsSaved(false);
+                  resetUpdate();
+                }}
+              />
+              {modDraft && (
+                <div className="mod-save">
+                  <span>Unsaved changes</span>
+                  <button type="button" disabled={editBusy} onClick={() => {
+                    setModDraft(null);
+                    resetUpdate();
+                  }}>Discard changes</button>
+                  <button type="button" className="btn-primary" disabled={editBusy || lifecycleBusy} onClick={saveMods}>
+                    {updateBusy ? 'Saving…' : 'Save changes'}
+                  </button>
+                </div>
+              )}
+              {modDraft && updateError && <p role="alert" className="error">{updateError}</p>}
+              {modsSaved && !pendingRestart && <p role="status" className="info">Mod changes saved.</p>}
+            </>
+          ) : <p className="muted">Server metadata is required to manage mods.</p>)}
           {section === 'Folders' && (
             <>
               <h3>Mounted folders</h3>
@@ -1110,142 +1019,6 @@ function ServerWorkspace({
                         disabled={!editForm.enableRcon}
                       />
                     </label>
-                  </div>
-                </div>
-              </section>
-              <section
-                className="server-edit-mods"
-                role="tabpanel"
-                id={`${editTabsId}-panel-mods`}
-                aria-labelledby={`${editTabsId}-tab-mods`}
-                hidden={editTab !== 'mods'}
-              >
-                <input
-                  className="server-edit-mod-filter"
-                  type="search"
-                  aria-label="Filter mods"
-                  placeholder="Filter mods"
-                  value={editModFilter}
-                  onChange={(event) => setEditModFilter(event.currentTarget.value)}
-                  onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
-                />
-                <div className="server-edit-grid">
-                  {bundledMods.length > 0 && (
-                    <div className="mod-list-card">
-                      <div>
-                        <p className="mod-list-title">Bundled Prism mods</p>
-                        <p className="muted">Uncheck a JAR to disable it for the next server start.</p>
-                      </div>
-                      <div className="mod-list prism-checklist" role="group" aria-label="Bundled Prism mods">
-                        {visibleBundledMods.length === 0 && <p className="muted" role="status">No matching Prism mods.</p>}
-                        {visibleBundledMods.map((mod) => (
-                          <label className="checkbox-row" key={mod}>
-                            <input
-                              type="checkbox"
-                              checked={!editForm.disabledPrismMods.has(mod)}
-                              disabled={updateBusy || restartBusy}
-                              onChange={(event) => {
-                                const disabled = !event.currentTarget.checked;
-                                setEditForm((prev) => ({
-                                  ...prev,
-                                  disabledPrismMods: togglePrismSelection(prev.disabledPrismMods, mod, disabled),
-                                }));
-                              }}
-                            />
-                            <span>{mod}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  <div className="mod-list-card">
-                    <div className="mod-list-header">
-                      <div>
-                        <p className="mod-list-title">CurseForge mods</p>
-                        <p className="muted">Add by project ID, file ID and optional version.</p>
-                      </div>
-                      <span className="pill">{editForm.mods.length} mods</span>
-                    </div>
-                    <div className="mod-list">
-                      {visibleManagedMods.length === 0 && (
-                        <p className="muted" role="status">
-                          {editForm.mods.length ? 'No matching CurseForge mods.' : 'No mods added yet.'}
-                        </p>
-                      )}
-                      {visibleManagedMods.map(({ mod, index, name }) => (
-                        <div className="mod-row" key={`${mod.projectId}-${mod.fileId ?? 'latest'}-${index}`}>
-                          <div className="mod-info">
-                            <div className="mod-name">{name}</div>
-                            <div className="mod-meta">
-                              Project {mod.projectId}
-                              {mod.fileId ? ` · File ${mod.fileId}` : ' · Latest file'}
-                              {mod.version ? ` · ${mod.version}` : ''}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="icon-button danger"
-                            onClick={() => handleRemoveMod(index)}
-                            title="Remove mod"
-                          >
-                            {TrashIcon}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="mod-add-row">
-                      <label>
-                        Project ID
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={editForm.newMod.projectId}
-                          onChange={(e) =>
-                            setEditForm((prev) => ({
-                              ...prev,
-                              newMod: { ...prev.newMod, projectId: e.target.value },
-                              addError: null,
-                            }))
-                          }
-                          placeholder="e.g. 238222"
-                        />
-                      </label>
-                      <label>
-                        File ID
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={editForm.newMod.fileId}
-                          onChange={(e) =>
-                            setEditForm((prev) => ({
-                              ...prev,
-                              newMod: { ...prev.newMod, fileId: e.target.value },
-                              addError: null,
-                            }))
-                          }
-                          placeholder="e.g. 6570130"
-                        />
-                      </label>
-                      <label>
-                        Version (optional)
-                        <input
-                          type="text"
-                          value={editForm.newMod.version}
-                          onChange={(e) =>
-                            setEditForm((prev) => ({
-                              ...prev,
-                              newMod: { ...prev.newMod, version: e.target.value },
-                              addError: null,
-                            }))
-                          }
-                          placeholder="e.g. 1.20.1"
-                        />
-                      </label>
-                      <button type="button" className="btn-secondary add-mod-button" onClick={handleAddMod}>
-                        Add mod
-                      </button>
-                    </div>
-                    {editForm.addError && <p className="error">{editForm.addError}</p>}
                   </div>
                 </div>
               </section>
@@ -1403,92 +1176,6 @@ function ServerWorkspace({
   );
 }
 
-function parseManifestFile(
-  file: File,
-  updateForm: Dispatch<SetStateAction<CreateFormState>>,
-  setError: (message: string | null) => void,
-) {
-  setError(null);
-  readManifestContent(file)
-    .then((content) => {
-      let manifest: any;
-      try {
-        manifest = JSON.parse(content);
-      } catch (err) {
-        throw new Error('Invalid JSON manifest file');
-      }
-
-      const name = typeof manifest?.name === 'string' ? manifest.name : '';
-      const minecraftVersion =
-        typeof manifest?.minecraft?.version === 'string' ? manifest.minecraft.version : '';
-      const loaderId =
-        manifest?.minecraft?.modLoaders?.find((l: any) => l?.primary)?.id ??
-        manifest?.minecraft?.modLoaders?.[0]?.id ??
-        '';
-
-      const inferredType: ServerType = inferServerType(loaderId);
-      const normalizedWorld = slugifyWorldName(name);
-      const manifestMods = Array.isArray(manifest?.files)
-        ? manifest.files
-            .map((entry: any) => {
-              const projectId = entry?.projectID ?? entry?.projectId;
-              const fileId = entry?.fileID ?? entry?.fileId;
-              if (!projectId) {
-                return null;
-              }
-              const versionPart = minecraftVersion ? `@${minecraftVersion}` : '';
-              const filePart = fileId ? `:${fileId}` : '';
-              return `${projectId}${filePart}${versionPart}`;
-            })
-            .filter(Boolean)
-        : [];
-
-      updateForm((prev) => ({
-        ...prev,
-        worldName: normalizedWorld || prev.worldName,
-        type: inferredType ?? prev.type,
-        version:
-          minecraftVersion && inferredType !== 'vanilla'
-            ? `${inferredType}-${minecraftVersion}`
-            : prev.version || minecraftVersion,
-        mods: manifestMods.length > 0 ? Array.from(new Set(manifestMods)).join(', ') : prev.mods,
-      }));
-    })
-    .catch((err: unknown) => {
-      setError(err instanceof Error ? err.message : 'Failed to parse manifest file');
-    });
-}
-
-async function readManifestContent(file: File): Promise<string> {
-  const lowerName = file.name.toLowerCase();
-  const isZip =
-    lowerName.endsWith('.zip') ||
-    file.type === 'application/zip' ||
-    file.type === 'application/x-zip-compressed';
-
-  if (!isZip) {
-    return file.text();
-  }
-
-  const zip = await JSZip.loadAsync(await file.arrayBuffer());
-  const manifestFile = zip.file(/(^|\/)manifest\.json$/i)?.[0];
-  if (!manifestFile) {
-    throw new Error('manifest.json not found in zip file');
-  }
-  return manifestFile.async('text');
-}
-
-function inferServerType(loaderId: string): ServerType {
-  const normalized = loaderId.toLowerCase();
-  if (normalized.includes('forge')) {
-    return 'forge';
-  }
-  if (normalized.includes('fabric')) {
-    return 'fabric';
-  }
-  return 'vanilla';
-}
-
 function slugifyWorldName(name: string): string {
   const trimmed = name.trim().toLowerCase();
   if (!trimmed) {
@@ -1536,41 +1223,6 @@ const landscape = [
 
 function WorldLandscape() {
   return <div className="world-landscape" aria-hidden="true">{[...landscape].map((tone, index) => <span key={index} data-tone={tone} />)}</div>;
-}
-
-function ServerMods({ metadata }: { metadata?: ServerMetadata }) {
-  const [filter, setFilter] = useState('');
-  const disabled = new Set(metadata?.disabledPrismMods);
-  const mods = [
-    ...(metadata?.importedMods ?? []).map((name) => ({ key: `prism:${name}`, name, source: 'Prism', disabled: disabled.has(name) })),
-    ...(metadata?.mods ?? []).map((mod, index) => ({
-      key: `managed:${index}`,
-      name: mod.name || (mod.curseforge?.projectId ? `Project #${mod.curseforge.projectId}` : 'Mod'),
-      source: mod.source === 'curseforge' ? 'CurseForge' : mod.source,
-      disabled: false,
-    })),
-  ].sort((a, b) => compareModNames(a.name, b.name));
-  const search = filter.trim().toLowerCase();
-  const visible = mods.filter((mod) => mod.name.toLowerCase().includes(search));
-
-  return (
-    <>
-      <h3>Mods</h3>
-      {mods.length > 0 && (
-        <input type="search" value={filter} placeholder="Filter mods" aria-label="Filter mods" onChange={(event) => setFilter(event.currentTarget.value)} />
-      )}
-      {visible.length > 0 ? (
-        <ul className="workspace-mods">
-          {visible.map((mod) => (
-            <li key={mod.key}>
-              <strong>{mod.name}</strong>
-              <span>{mod.source}{mod.disabled && ' · Disabled'}</span>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="muted">{mods.length ? 'No matching mods.' : 'No mods configured.'}</p>}
-    </>
-  );
 }
 
 function ServerConsole({ server }: { server: ServerInfo }) {
@@ -1647,109 +1299,14 @@ function ServerConsole({ server }: { server: ServerInfo }) {
   );
 }
 
-function parseModsInput(modsText: string) {
-  return modsText
-    .split(',')
-    .map((m) => m.trim())
-    .filter(Boolean);
-}
-
-function modsFromMetadata(mods?: ModSpec[]): ModInput[] {
-  if (!mods || mods.length === 0) {
-    return [];
-  }
-
-  return mods
-    .map((mod) => {
-      if (!mod.curseforge?.projectId) {
-        return null;
-      }
-      return {
-        projectId: mod.curseforge.projectId,
-        fileId: mod.curseforge.fileId,
-        version: mod.curseforge.gameVersion || '',
-        name: mod.name,
-      } as ModInput;
-    })
-    .filter(Boolean) as ModInput[];
-}
-
-function modInputName(mod: ModInput) {
-  return mod.name || `Project #${mod.projectId}`;
-}
-
-function formatModInput(mod: ModInput) {
-  const filePart = mod.fileId ? `:${mod.fileId}` : '';
-  const versionPart = mod.version ? `@${mod.version}` : '';
-  return `${mod.projectId}${filePart}${versionPart}`;
-}
-
 function buildEditFormState(meta?: ServerMetadata): EditFormState {
   return {
     maxMemory: (meta?.maxMemory || meta?.minMemory || '').trim(),
-    mods: modsFromMetadata(meta?.mods),
-    disabledPrismMods: new Set(meta?.disabledPrismMods),
-    newMod: { projectId: '', fileId: '', version: '' },
-    addError: null,
     enableRcon: meta?.enableRcon ?? false,
     rconPort: (meta?.rconPort || '').trim(),
     rconPassword: (meta?.rconPassword || 'minecraft').trim(),
   };
 }
-
-function Modal({
-  children,
-  onClose,
-  ariaLabel,
-  editor = false,
-}: {
-  children: ReactNode;
-  onClose: () => void;
-  ariaLabel: string;
-  editor?: boolean;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    const opener = document.activeElement;
-    element.showModal();
-    return () => {
-      element.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-    };
-  }, []);
-
-  return createPortal(
-    <dialog
-      ref={dialog}
-      className={editor ? 'modal modal--editor' : 'modal'}
-      aria-label={ariaLabel}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClick={(event) => {
-        if (event.target !== event.currentTarget) return;
-        const bounds = event.currentTarget.getBoundingClientRect();
-        if (event.clientX < bounds.left || event.clientX > bounds.right ||
-            event.clientY < bounds.top || event.clientY > bounds.bottom) onClose();
-      }}
-    >
-      {children}
-    </dialog>,
-    document.body,
-  );
-}
-
-const TrashIcon = (
-  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-    <path
-      fill="currentColor"
-      d="M9 3h6l1 1h4v2H4V4h4l1-1zm1 6h2v8h-2V9zm4 0h2v8h-2V9zM6 7h12v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7z"
-    />
-  </svg>
-);
 
 const CloseIcon = (
   <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">

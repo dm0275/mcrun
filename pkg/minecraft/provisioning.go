@@ -80,7 +80,6 @@ func (cfg *MinecraftConfig) validateDataPaths() error {
 		cfg.RootDir,
 		cfg.WorldDir,
 		cfg.ModsDir,
-		cfg.ModCacheDir,
 		filepath.Join(cfg.RootDir, metadataFileName),
 		composePath(cfg.McRunDir, cfg.WorldName),
 	}
