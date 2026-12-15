@@ -323,11 +323,11 @@ Open **Edit server config → Folders**, enter a path relative to the server fol
 
 ## Web UI (development)
 
-The React dashboard lives in `ui/`. During development, Vite proxies dashboard requests to the Go API.
+The React dashboard lives in `ui/`. Use Node.js 24 to match CI and the Docker build. During development, Vite proxies dashboard requests to the Go API.
 
 ```bash
 cd ui
-npm install   # installs dependencies
+npm ci        # installs the locked dependencies
 npm run dev   # starts Vite on http://localhost:5173
 ```
 
