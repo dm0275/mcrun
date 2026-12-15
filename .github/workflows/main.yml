@@ -65,21 +65,44 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint GitHub Actions workflows
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz' | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/actionlint"
+      - name: Review dependency changes
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime, development, unknown
+
   required:
     name: All checks passed
-    needs: [build, frontend]
+    needs: [build, frontend, security]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require both validation jobs to succeed
+      - name: Require every validation job to succeed
         env:
           BUILD_RESULT: ${{ needs.build.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
         run: |
-          if [[ "$BUILD_RESULT" != success || "$FRONTEND_RESULT" != success ]]; then
-            echo "::error::Build $BUILD_RESULT, frontend $FRONTEND_RESULT"
+          if [[ "$BUILD_RESULT" != success || "$FRONTEND_RESULT" != success || "$SECURITY_RESULT" != success ]]; then
+            echo "::error::Build $BUILD_RESULT, frontend $FRONTEND_RESULT, security $SECURITY_RESULT"
             exit 1
           fi
 
