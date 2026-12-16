@@ -66,18 +66,15 @@ func AddServerMount(world, dir string, archive io.ReaderAt, size int64) (*Server
 	}
 	root := filepath.Join(home, world)
 	target := filepath.Join(root, filepath.FromSlash(dir))
-	if err := validateDataPaths(root, target); err != nil {
-		return nil, err
-	}
 	resolvedRoot, err := resolveDataPath(root)
 	if err != nil {
 		return nil, err
 	}
-	resolvedTarget, err := resolveDataPath(target)
+	relative, err := resolvedChild(resolvedRoot, target)
 	if err != nil {
 		return nil, err
 	}
-	if resolvedTarget != filepath.Join(resolvedRoot, filepath.FromSlash(dir)) {
+	if relative != filepath.FromSlash(dir) {
 		return nil, fmt.Errorf("%w: mount sources must be ordinary directories", ErrInvalidMountPath)
 	}
 	info, err := os.Lstat(target)
@@ -92,7 +89,7 @@ func AddServerMount(world, dir string, archive io.ReaderAt, size int64) (*Server
 	if err := validateDataPaths(home, compose); err != nil {
 		return nil, err
 	}
-	previous, err := os.ReadFile(compose)
+	previous, err := readServerFile(home, composeFileName(world))
 	if err != nil {
 		return nil, err
 	}
@@ -101,51 +98,97 @@ func AddServerMount(world, dir string, archive io.ReaderAt, size int64) (*Server
 		return nil, err
 	}
 
-	var remove func() error
+	// Prepare the entire missing subtree privately. On failure we only ever
+	// remove our staging directory, never a live path supplied by the caller.
+	var publish func() error
 	if info == nil {
-		if archive != nil {
-			staging, err := os.MkdirTemp(root, ".mount-")
-			if err != nil {
-				return nil, err
-			}
-			defer os.RemoveAll(staging)
-			if err := extractMountArchive(staging, archive, size); err != nil {
-				return nil, err
-			}
-			if err := os.Chmod(staging, 0o755); err != nil {
-				return nil, err
-			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return nil, err
-			}
-			if err := os.Rename(staging, target); err != nil {
-				return nil, err
-			}
-			remove = func() error { return os.RemoveAll(target) }
-		} else {
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return nil, err
-			}
-			remove = func() error { return os.Remove(target) }
+		staging, err := os.MkdirTemp(root, ".mount-")
+		if err != nil {
+			return nil, err
 		}
-	}
-	if err := writeServerFile(compose, updated); err != nil {
-		if remove != nil {
-			err = errors.Join(err, remove())
+		defer os.RemoveAll(staging)
+		tree, err := openFileTree(resolvedRoot)
+		if err != nil {
+			return nil, err
 		}
-		return nil, err
+		defer tree.Close()
+		publish, err = stageMount(tree, filepath.Base(staging), relative, archive, size)
+		if err != nil {
+			return nil, err
+		}
 	}
 	meta.MountDirs = append(meta.MountDirs, dir)
-	if err := saveMetadata(filepath.Join(root, metadataFileName), meta); err != nil {
-		if rollback := writeServerFile(compose, previous); rollback != nil {
-			return nil, errors.Join(err, rollback)
-		}
-		if remove != nil {
-			err = errors.Join(err, remove())
-		}
+	if err := commitMount(home, world, previous, updated, meta, publish); err != nil {
 		return nil, err
 	}
 	return meta, nil
+}
+
+// Publish the first missing component with one rename. Existing parents
+// and their contents never become part of the staged directory.
+func stageMount(tree *fileTree, staging, dir string, archive io.ReaderAt, size int64) (func() error, error) {
+	root := tree.Name()
+	first := dir
+	for parent := filepath.Dir(first); parent != "."; parent = filepath.Dir(parent) {
+		if _, err := tree.Lstat(parent); err == nil {
+			break
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		first = parent
+	}
+	relative, err := filepath.Rel(first, dir)
+	if err != nil {
+		return nil, err
+	}
+	source := filepath.Join(staging, "new")
+	leaf := filepath.Join(source, relative)
+	if err := tree.MkdirAll(leaf, 0o755); err != nil {
+		return nil, err
+	}
+	if archive != nil {
+		if err := extractMountArchive(filepath.Join(root, leaf), archive, size); err != nil {
+			return nil, err
+		}
+	}
+	return func() error {
+		target := filepath.Join(root, first)
+		current, err := resolvedChild(root, target)
+		if err != nil {
+			return err
+		}
+		if current != first {
+			return ErrInvalidMountPath
+		}
+		if _, err := tree.Lstat(first); err == nil {
+			return fmt.Errorf("%w: %q already exists", ErrMountConflict, first)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return tree.Rename(source, first)
+	}, nil
+}
+
+// The caller holds the provisioning lock across both writes and publication.
+func commitMount(home, world string, previous, updated []byte, meta *ServerMetadata, publish func() error) error {
+	root := filepath.Join(home, world)
+	compose := composeFileName(world)
+	original, err := readServerFile(root, metadataFileName)
+	if err != nil {
+		return err
+	}
+	if err := writeServerFile(home, compose, updated); err != nil {
+		return err
+	}
+	if err := saveMetadata(root, meta); err != nil {
+		return errors.Join(err, writeServerFile(home, compose, previous))
+	}
+	if publish != nil {
+		if err := publish(); err != nil {
+			return errors.Join(err, writeServerFile(root, metadataFileName, original), writeServerFile(home, compose, previous))
+		}
+	}
+	return nil
 }
 
 func extractMountArchive(root string, src io.ReaderAt, size int64) error {
@@ -156,14 +199,17 @@ func extractMountArchive(root string, src io.ReaderAt, size int64) error {
 	if len(archive.File) > maxPrismEntries {
 		return fmt.Errorf("%w: ZIP contains too many entries", ErrInvalidMountArchive)
 	}
+	tree, err := openFileTree(root)
+	if err != nil {
+		return err
+	}
+	defer tree.Close()
 	var expanded uint64
 	seen := make(map[string]bool)
 	for _, entry := range archive.File {
-		name := strings.TrimSuffix(entry.Name, "/")
-		isDir := entry.FileInfo().IsDir()
-		if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00\r\n") ||
-			(!entry.Mode().IsRegular() && !isDir) {
-			return fmt.Errorf("%w: unsupported entry %q", ErrInvalidMountArchive, name)
+		name, err := zipMemberName(entry)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidMountArchive, err)
 		}
 		if entry.UncompressedSize64 > maxPrismExpanded-expanded {
 			return fmt.Errorf("%w: ZIP exceeds the 2 GiB expanded size limit", ErrInvalidMountArchive)
@@ -173,10 +219,10 @@ func extractMountArchive(root string, src io.ReaderAt, size int64) error {
 			return fmt.Errorf("%w: duplicate entry %q", ErrInvalidMountArchive, name)
 		}
 		seen[strings.ToLower(name)] = true
-		if isDir {
-			err = os.MkdirAll(filepath.Join(root, filepath.FromSlash(name)), 0o755)
+		if entry.FileInfo().IsDir() {
+			err = tree.MkdirAll(filepath.FromSlash(name), 0o755)
 		} else {
-			err = extractZipFile(root, name, entry)
+			err = extractZipFile(tree, name, entry)
 		}
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalidMountArchive, err)

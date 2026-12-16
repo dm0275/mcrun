@@ -17,7 +17,10 @@ import (
 
 const disabledModsDir = ".disabled-mods"
 
-type modMove struct{ from, to string }
+type modMove struct {
+	from, to string
+	file     os.FileInfo
+}
 
 func modPath(cfg *MinecraftConfig, s mods.Spec) string {
 	if s.Disabled {
@@ -45,6 +48,9 @@ func digestFile(name string) (string, error) {
 func ApplyMods(ctx context.Context, cfg *MinecraftConfig, providers map[string]mods.Provider, limit int64, save func() error) (err error) {
 	if len(cfg.Mods) == 0 && len(cfg.ExistingMods) == 0 {
 		return save()
+	}
+	if err := validateDataPaths(cfg.RootDir, cfg.ModsDir); err != nil {
+		return err
 	}
 	disabled := filepath.Join(cfg.RootDir, disabledModsDir)
 	for _, dir := range []string{cfg.RootDir, cfg.ModsDir, disabled} {
@@ -134,7 +140,11 @@ func ApplyMods(ctx context.Context, cfg *MinecraftConfig, providers map[string]m
 			if err != nil {
 				return err
 			}
-			installs = append(installs, modMove{tmp, modPath(cfg, s)})
+			info, err := os.Lstat(tmp)
+			if err != nil {
+				return err
+			}
+			installs = append(installs, modMove{tmp, modPath(cfg, s), info})
 		}
 		key := strings.ToLower(s.FileName)
 		if names[key] {
@@ -175,7 +185,7 @@ func ApplyMods(ctx context.Context, cfg *MinecraftConfig, providers map[string]m
 				return fmt.Errorf("%s has changed on disk. Check the file before modifying it", old.FileName)
 			}
 		}
-		changes = append(changes, modMove{path, dest})
+		changes = append(changes, modMove{path, dest, info})
 	}
 	for _, name := range cfg.ImportedMods {
 		if names[strings.ToLower(name)] {
@@ -207,6 +217,23 @@ func ApplyMods(ctx context.Context, cfg *MinecraftConfig, providers map[string]m
 		}
 	}
 	changes = append(changes, installs...)
+	tree, err := openFileTree(cfg.RootDir)
+	if err != nil {
+		return err
+	}
+	defer tree.Close()
+	// Keep all link, identity and rollback operations relative to this world.
+	for i := range changes {
+		m := &changes[i]
+		m.from, err = localChild(cfg.RootDir, m.from)
+		if err != nil {
+			return err
+		}
+		m.to, err = localChild(cfg.RootDir, m.to)
+		if err != nil {
+			return err
+		}
+	}
 	moved := 0
 	defer func() {
 		if err == nil {
@@ -214,7 +241,7 @@ func ApplyMods(ctx context.Context, cfg *MinecraftConfig, providers map[string]m
 		}
 		for i := moved - 1; i >= 0; i-- {
 			m := changes[i]
-			if e := moveMod(m.to, m.from); e != nil {
+			if e := moveMod(tree, m.to, m.from, m.file); e != nil {
 				cleanup = false
 				err = errors.Join(err, fmt.Errorf("could not restore mods from %s: %w", work, e))
 			}
@@ -224,7 +251,7 @@ func ApplyMods(ctx context.Context, cfg *MinecraftConfig, providers map[string]m
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := moveMod(m.from, m.to); err != nil {
+		if err := moveMod(tree, m.from, m.to, m.file); err != nil {
 			return err
 		}
 		moved++
@@ -234,12 +261,38 @@ func ApplyMods(ctx context.Context, cfg *MinecraftConfig, providers map[string]m
 
 // Both locations are inside the same world. Link first to avoid overwriting
 // files added by the running server between validation and installation.
-func moveMod(from, to string) error {
-	if err := os.Link(from, to); err != nil {
+func moveMod(tree *fileTree, from, to string, file os.FileInfo) error {
+	if err := checkModFile(tree, from, file); err != nil {
 		return err
 	}
-	if err := os.Remove(from); err != nil {
-		return errors.Join(err, os.Remove(to))
+	if err := tree.Link(from, to); err != nil {
+		return err
+	}
+	if err := checkModFile(tree, to, file); err != nil {
+		return err
+	}
+	if err := removeModFile(tree, from, file); err != nil {
+		return errors.Join(err, removeModFile(tree, to, file))
 	}
 	return nil
+}
+
+// A running server may replace a JAR between installation and rollback.
+// Leave a replacement alone and retain the work directory for recovery.
+func checkModFile(tree *fileTree, name string, file os.FileInfo) error {
+	info, err := tree.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || !os.SameFile(file, info) {
+		return fmt.Errorf("managed mod %q changed during update", filepath.Base(name))
+	}
+	return nil
+}
+
+func removeModFile(tree *fileTree, name string, file os.FileInfo) error {
+	if err := checkModFile(tree, name, file); err != nil {
+		return err
+	}
+	return tree.Remove(name)
 }

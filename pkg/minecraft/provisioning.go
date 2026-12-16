@@ -15,10 +15,10 @@ import (
 const ServerImage = "dm0275/minecraft-server"
 
 var (
-	ErrOutsideDataDir = errors.New("server paths must stay under MCRUN_DIR")
-	ErrUnsafeCompose  = errors.New("saved Compose file violates the server creation policy")
-	worldNamePattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	imageTagPattern   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+	ErrOutsideDataDir      = errors.New("server paths must stay under MCRUN_DIR")
+	ErrUnsafeCompose       = errors.New("saved Compose file violates the server creation policy")
+	serverComponentPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	imageTagPattern        = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 )
 
 // LockProvisioning serializes changes to world configuration and port assignments
@@ -43,7 +43,7 @@ func LockProvisioning() (func(), error) {
 }
 
 func ValidateWorldName(name string) error {
-	if !worldNamePattern.MatchString(name) || strings.EqualFold(name, "cache") {
+	if !serverComponentPattern.MatchString(name) || strings.EqualFold(name, "cache") {
 		return fmt.Errorf("world name must start with a letter or number, use only letters, numbers, dots, underscores or hyphens, and differ from cache")
 	}
 	return nil
@@ -93,7 +93,46 @@ func (cfg *MinecraftConfig) validateDataPaths() error {
 }
 
 func composePath(dataDir, worldName string) string {
-	return filepath.Join(dataDir, "docker-compose-"+worldName+".yaml")
+	return filepath.Join(dataDir, composeFileName(worldName))
+}
+
+func composeFileName(worldName string) string {
+	return "docker-compose-" + worldName + ".yaml"
+}
+
+// Preserve shared bind sources inside MCRUN_DIR, including absolute symlinks.
+// Use the resolved relative path for creation under the opened data directory.
+func mkdirDataPath(dataDir, target string) error {
+	root, err := resolveDataPath(dataDir)
+	if err != nil {
+		return err
+	}
+	relative, err := resolvedChild(root, target)
+	if err != nil {
+		return err
+	}
+	tree, err := openFileTree(root)
+	if err != nil {
+		return err
+	}
+	defer tree.Close()
+	return tree.MkdirAll(relative, 0o755)
+}
+
+func resolvedChild(root, target string) (string, error) {
+	resolved, err := resolveDataPath(target)
+	if err != nil {
+		return "", err
+	}
+	return localChild(root, resolved)
+}
+
+func localChild(root, target string) (string, error) {
+	relative, err := filepath.Rel(root, target)
+	if err != nil || relative == "." || !filepath.IsLocal(relative) {
+		return "", fmt.Errorf("%w: %q", ErrOutsideDataDir, target)
+	}
+	return relative, nil
 }
 
 // validateDataPaths checks both local paths and the destinations of existing symlinks.
@@ -103,17 +142,11 @@ func validateDataPaths(dataDir string, targets ...string) error {
 		return err
 	}
 	for _, target := range targets {
-		relative, err := filepath.Rel(dataDir, target)
-		if err != nil || relative == "." || !filepath.IsLocal(relative) {
-			return fmt.Errorf("%w: %q", ErrOutsideDataDir, target)
-		}
-		resolved, err := resolveDataPath(target)
-		if err != nil {
+		if _, err := localChild(dataDir, target); err != nil {
 			return err
 		}
-		relative, err = filepath.Rel(root, resolved)
-		if err != nil || relative == "." || !filepath.IsLocal(relative) {
-			return fmt.Errorf("%w: %q", ErrOutsideDataDir, target)
+		if _, err := resolvedChild(root, target); err != nil {
+			return err
 		}
 	}
 	return nil

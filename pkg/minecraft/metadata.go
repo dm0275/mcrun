@@ -3,7 +3,6 @@ package minecraft
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -41,7 +40,6 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 		return fmt.Errorf("server root directory is required to write metadata")
 	}
 
-	metaPath := filepath.Join(cfg.RootDir, metadataFileName)
 	meta := &ServerMetadata{
 		WorldName:         cfg.WorldName,
 		Type:              cfg.ServerType,
@@ -71,50 +69,26 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 		}
 	}
 
-	if err := saveMetadata(metaPath, meta); err != nil {
+	if err := saveMetadata(cfg.RootDir, meta); err != nil {
 		return err
 	}
 	cfg.ShowInLANGames = meta.ShowInLANGames
 	return nil
 }
 
-func saveMetadata(filename string, meta *ServerMetadata) error {
+func saveMetadata(root string, meta *ServerMetadata) error {
 	meta.UpdatedAt = time.Now().UTC()
 	data, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return err
 	}
 
-	return writeServerFile(filename, data)
-}
-
-func writeServerFile(filename string, data []byte) error {
-	mode := os.FileMode(0o644)
-	if info, err := os.Stat(filename); err == nil && info.Mode().IsRegular() {
-		mode = info.Mode().Perm()
-	}
-	file, err := os.CreateTemp(filepath.Dir(filename), ".mcrun-config-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err := file.Chmod(mode); err != nil {
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), filename)
+	return writeServerFile(root, metadataFileName, data)
 }
 
 // LoadServerMetadata loads metadata for the given world directory.
 func LoadServerMetadata(rootDir string) (*ServerMetadata, error) {
-	metaPath := filepath.Join(rootDir, metadataFileName)
-	data, err := os.ReadFile(metaPath)
+	data, err := readServerFile(rootDir, metadataFileName)
 	if err != nil {
 		return nil, err
 	}

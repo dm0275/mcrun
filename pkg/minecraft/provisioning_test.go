@@ -92,3 +92,29 @@ func TestProvisioningAcceptsWorldRelativeMounts(t *testing.T) {
 		t.Fatal("Compose file is missing the nested mount")
 	}
 }
+
+func TestProvisioningPreservesSharedMountAndLinkedComposeContents(t *testing.T) {
+	cfg := provisionTestWorld(t)
+	backup := filepath.Join(cfg.McRunDir, "saved-compose.yaml")
+	if err := os.Link(cfg.dockerComposeFile, backup); err != nil {
+		t.Fatal(err)
+	}
+	before := readTestFile(t, backup)
+	shared := filepath.Join(cfg.McRunDir, "shared")
+	if err := os.Mkdir(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(cfg.RootDir, "config")); err != nil {
+		t.Fatal(err)
+	}
+	cfg.MountDirs = []string{"config/nested"}
+	if err := GenerateComposeFile(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Join(shared, "nested")); err != nil || !info.IsDir() {
+		t.Fatalf("missing shared mount: %v", err)
+	}
+	if readTestFile(t, backup) != before || readTestFile(t, cfg.dockerComposeFile) == before {
+		t.Fatal("expected only the active Compose file to change")
+	}
+}

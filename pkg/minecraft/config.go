@@ -122,8 +122,11 @@ func SetupDirectories(mcconfig *MinecraftConfig) error {
 	if err := mcconfig.validateDataPaths(); err != nil {
 		return err
 	}
+	if err := os.MkdirAll(mcrunDir, 0o755); err != nil {
+		return fmt.Errorf("create data directory: %w", err)
+	}
 	for _, dir := range []string{mcconfig.WorldDir, mcconfig.ModsDir} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := mkdirDataPath(mcrunDir, dir); err != nil {
 			return fmt.Errorf("create server directory: %w", err)
 		}
 	}
@@ -143,7 +146,7 @@ func (cfg *MinecraftConfig) prepareMountSources() error {
 	}
 	for _, dir := range cfg.MountDirs {
 		source := filepath.Join(cfg.RootDir, filepath.FromSlash(dir))
-		if err := os.MkdirAll(source, 0o755); err != nil {
+		if err := mkdirDataPath(cfg.McRunDir, source); err != nil {
 			return fmt.Errorf("create mount directory: %w", err)
 		}
 		if err := giveMinecraftOwnership(cfg.RootDir, source, true); err != nil {

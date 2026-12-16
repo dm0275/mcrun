@@ -50,16 +50,35 @@ Use `http://mcrun:8080` as the proxy upstream for both the dashboard and API. Th
 
 Only the dashboard joins the proxy network. Use a trusted network because other containers on it can reach the management API. Game ports and LAN discovery settings stay unchanged. To return to standalone mode, unset `MCRUN_PROXY_NETWORK` and redeploy with the desired bind IP.
 
-### Test the dashboard
+### Test the application
 
-From the repository root, install the UI dependencies and Chromium, then run the browser tests. The tests start Vite and mock the API in the browser. [Playwright browser setup](https://playwright.dev/docs/browsers)
+Use Go and Node.js 24 on macOS or Linux. From the repository root, run the Go tests, install the locked UI dependencies and [install Chromium for Playwright](https://playwright.dev/docs/browsers).
 
 ```bash
+go test -mod=readonly ./...
 cd ui
 npm ci
 npx playwright install chromium
 npm test
+npm run test:integration
 ```
+
+`npm test` runs the API client unit tests and the Vite browser suite with mocked API responses. Run `npm run test:unit` for the client tests alone. The Node coverage report measures only `ui/src/api.ts`.
+
+`npm run test:integration` builds the production dashboard and serves it from the Go HTTP handler on a temporary loopback port. Chromium exercises creation, a rejected port conflict, refresh, stop, start and deletion. The test uses a temporary data directory and a simulated Docker CLI. It needs no Docker daemon or Minecraft installation.
+
+### Required checks
+
+For pull requests to `main` and pushes to `main`, `All checks passed` requires the Gradle build, Go validation, frontend and security jobs to succeed. The frontend job runs both test commands above. Go validation runs vet with the integration harness enabled and tests the regular suite with race detection. To reproduce the Go checks from the repository root, run
+
+```bash
+go vet -mod=readonly -tags=integration ./...
+mkdir -p build
+go test -mod=readonly -race -count=1 -coverpkg=./... -coverprofile=build/go-coverage.out ./...
+go tool cover -func=build/go-coverage.out
+```
+
+The CI summary shows overall Go statement coverage. The Go and frontend logs contain the function breakdown and API client coverage respectively. Coverage is reported for comparison without a minimum percentage.
 
 ### Publish the dashboard image
 
@@ -138,6 +157,12 @@ Create (or start) a Minecraft server. Only `worldName` is required. Other fields
 For new worlds, omit `port` or `rconPort` or pass `"auto"` to choose the first available TCP port starting at `25565` for gameplay and `25575` for RCON. Auto skips saved assignments and TCP ports published by running Docker containers. RCON gets a port when enabled. Pass a numeric port string to choose a specific port. The dashboard defaults to **Auto** for both fields, and ports assigned to worlds stay reserved when they stop.
 
 Server images must come from `dm0275/minecraft-server`. Use `version` to select a published tag. Entries in `mountDirs` are relative to the server directory, and all bind-mount sources must resolve under `MCRUN_DIR`. These restrictions also apply when starting a saved server.
+
+Keep `MCRUN_DIR`, each server's top-level directory, Compose files, metadata and temporary staging directories writable only by trusted host administrators and mcrun. Give game containers write access only to their configured bind sources. The provisioning lock coordinates the dashboard and CLI. It cannot prevent other processes from changing files inside mounts. Pause external writers during updates and restores, particularly for shared folders or managed JARs.
+
+Keep Compose files and `metadata.json` as regular files. Updates reject symbolic links and preserve the permission bits of existing regular files. Shared bind sources can still use links that resolve under `MCRUN_DIR`.
+
+The configured Go toolchain uses [directory-relative filesystem operations](https://pkg.go.dev/os#Root) for Compose and metadata updates, directory creation, ZIP extraction, mount publication and managed JAR moves. Builds with Go versions before 1.25 use path checks that require stable directories during these operations. A failed mod rollback can leave a `.managed-mods-*` recovery directory in the server directory. Check the reported path and compare its files with the active and disabled mods before cleaning it up.
 
 ```bash
 curl -X POST http://127.0.0.1:8080/servers \

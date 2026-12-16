@@ -46,6 +46,30 @@ jobs:
       - name: Build and test with Gradle
         run: bash .github/scripts/gradle-build.sh
 
+  go_validation:
+    name: Go vet, race detection and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Vet Go packages and the dashboard integration harness
+        run: go vet -mod=readonly -tags=integration ./...
+      - name: Test with race detection and cross-package coverage
+        run: go test -mod=readonly -race -count=1 -coverpkg=./... -coverprofile="$RUNNER_TEMP/go-coverage.out" ./...
+      - name: Report Go statement coverage
+        shell: bash
+        run: |
+          go tool cover -func="$RUNNER_TEMP/go-coverage.out" | tee "$RUNNER_TEMP/go-functions.txt"
+          total=$(awk '$1 == "total:" { print $NF }' "$RUNNER_TEMP/go-functions.txt")
+          [[ "$total" =~ ^[0-9]+([.][0-9]+)?%$ ]] || { echo "::error::Missing Go coverage total"; exit 1; }
+          echo "### Go statement coverage — $total" >> "$GITHUB_STEP_SUMMARY"
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -56,6 +80,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
@@ -63,8 +91,10 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm test
-      - run: npm run build
+      - name: Test the API client and mocked dashboard
+        run: npm test
+      - name: Build the production dashboard and test it against Go
+        run: npm run test:integration
 
   security:
     runs-on: ubuntu-latest
@@ -92,7 +122,7 @@ jobs:
 
   required:
     name: All checks passed
-    needs: [build, frontend, security]
+    needs: [build, go_validation, frontend, security]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -101,11 +131,12 @@ jobs:
       - name: Require every validation job to succeed
         env:
           BUILD_RESULT: ${{ needs.build.result }}
+          GO_RESULT: ${{ needs.go_validation.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
         run: |
-          if [[ "$BUILD_RESULT" != success || "$FRONTEND_RESULT" != success || "$SECURITY_RESULT" != success ]]; then
-            echo "::error::Build $BUILD_RESULT, frontend $FRONTEND_RESULT, security $SECURITY_RESULT"
+          if [[ "$BUILD_RESULT" != success || "$GO_RESULT" != success || "$FRONTEND_RESULT" != success || "$SECURITY_RESULT" != success ]]; then
+            echo "::error::Build $BUILD_RESULT, Go $GO_RESULT, frontend $FRONTEND_RESULT, security $SECURITY_RESULT"
             exit 1
           fi
 

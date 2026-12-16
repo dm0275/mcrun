@@ -2,6 +2,8 @@ package minecraft
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -176,7 +178,11 @@ func TestSetupDirectories(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			homeDir := t.TempDir()
 			if tt.wantErr {
-				t.Setenv("MCRUN_DIR", "/invalid/dir")
+				parent := filepath.Join(homeDir, "file")
+				if err := os.WriteFile(parent, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("MCRUN_DIR", filepath.Join(parent, "dir"))
 			} else {
 				t.Setenv("MCRUN_DIR", homeDir)
 			}
