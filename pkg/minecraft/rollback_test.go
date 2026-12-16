@@ -85,7 +85,7 @@ func TestMountPublicationConflictRestoresConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	meta.MountDirs = []string{"packs/nested"}
-	err = commitMount(cfg.dockerComposeFile, []byte(previous), []byte("updated"), metadata, meta, publish)
+	err = commitMount(cfg.McRunDir, cfg.WorldName, []byte(previous), []byte("updated"), meta, publish)
 	if !errors.Is(err, ErrMountConflict) {
 		t.Fatalf("publication error = %v", err)
 	}
