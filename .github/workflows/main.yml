@@ -242,9 +242,11 @@ jobs:
             echo "::error::Latest changed while waiting for approval"
             exit 1
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "latest=$latest" >> "$GITHUB_OUTPUT"
-          echo "publish=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "latest=$latest"
+            echo "publish=true"
+          } >> "$GITHUB_OUTPUT"
       - name: Summarize release for approval
         if: steps.plan.outputs.publish == 'true'
         env:
