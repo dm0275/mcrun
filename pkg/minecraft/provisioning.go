@@ -96,6 +96,37 @@ func composePath(dataDir, worldName string) string {
 	return filepath.Join(dataDir, "docker-compose-"+worldName+".yaml")
 }
 
+// Preserve shared bind sources inside MCRUN_DIR, including absolute symlinks.
+// Use the resolved relative path for creation under the opened data directory.
+func mkdirDataPath(dataDir, target string) error {
+	root, err := resolveDataPath(dataDir)
+	if err != nil {
+		return err
+	}
+	relative, err := resolvedChild(root, target)
+	if err != nil {
+		return err
+	}
+	tree, err := openFileTree(root)
+	if err != nil {
+		return err
+	}
+	defer tree.Close()
+	return tree.MkdirAll(relative, 0o755)
+}
+
+func resolvedChild(root, target string) (string, error) {
+	resolved, err := resolveDataPath(target)
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(root, resolved)
+	if err != nil || relative == "." || !filepath.IsLocal(relative) {
+		return "", fmt.Errorf("%w: %q", ErrOutsideDataDir, target)
+	}
+	return relative, nil
+}
+
 // validateDataPaths checks both local paths and the destinations of existing symlinks.
 func validateDataPaths(dataDir string, targets ...string) error {
 	root, err := resolveDataPath(dataDir)
@@ -107,13 +138,8 @@ func validateDataPaths(dataDir string, targets ...string) error {
 		if err != nil || relative == "." || !filepath.IsLocal(relative) {
 			return fmt.Errorf("%w: %q", ErrOutsideDataDir, target)
 		}
-		resolved, err := resolveDataPath(target)
-		if err != nil {
+		if _, err := resolvedChild(root, target); err != nil {
 			return err
-		}
-		relative, err = filepath.Rel(root, resolved)
-		if err != nil || relative == "." || !filepath.IsLocal(relative) {
-			return fmt.Errorf("%w: %q", ErrOutsideDataDir, target)
 		}
 	}
 	return nil
