@@ -1,0 +1,74 @@
+# Dashboard user guide
+
+[Install MC Run](../README.md#deploy-a-published-image) · [Docker settings](docker-architecture.md) · [CLI and API](backend/README.md)
+
+Open [the local dashboard](http://127.0.0.1:8080) or use the address your administrator configured. Select a world in **Servers** to see its controls. **Refresh** reloads the list.
+
+## Create a world
+
+1. Select **New server**. For a modpack, start with [Import a Prism Launcher instance](#import-a-prism-launcher-instance).
+2. Enter a unique **World name** such as `pine-valley`. Start with a letter or digit. Use letters, numbers, dots, underscores or hyphens. The name `cache` is reserved.
+3. Choose **Vanilla** for an unmodded server, or **Forge** or **Fabric** for mods. Leave **Version** blank to use the server type's default.
+4. Leave **Game port** on **Auto** unless you need a specific port. MC Run reserves assigned ports even when a world is stopped.
+5. Uncheck **Enable RCON** unless you need console commands. If you leave it enabled, replace the default password and restrict the RCON port to trusted administrators.
+6. Select **Create server**. The first start may take longer while Docker downloads the image. Open **Logs** to check startup progress.
+
+## Join a game
+
+In **Overview**, choose **Copy** under **Connect to this server**. In Minecraft Java Edition, open **Multiplayer → Add Server** and paste the address. Choose **Direct Connection** to join without saving it.
+
+If the copied address starts with `localhost` or `127.0.0.1`, it works only on the Docker host. For other players, use the host's reachable address with the displayed game port. An administrator can [change the address shown in the dashboard](docker-architecture.md#network-settings).
+
+With [LAN discovery](docker-architecture.md#lan-discovery-on-linux) enabled, toggle **Settings → Show in LAN Games** to show or hide the world while it runs.
+
+## Manage a world
+
+| To… | Choose |
+| --- | --- |
+| Shut down and keep the world | **Stop server** |
+| Start a saved world | **Start server** |
+| Restart a running world | **More → Restart server** |
+| Change memory or RCON settings | **Edit server config → Server settings → Save changes** |
+| Check the current mounts | **Folders** |
+
+**Deleting a server permanently removes its world directory and configuration.** Back up anything you want to keep before choosing **More → Delete server → Delete forever**.
+
+## Manage mods
+
+Choose **Add mods** in **New server** or open an existing Forge or Fabric world's **Mods** tab. Only install trusted JARs. They execute code on the server.
+
+- **Modrinth** — Search by name or paste a project URL. Choose **Versions** to see files for the selected loader and Minecraft version. MC Run preselects the newest compatible release. You can choose a prerelease. MC Run pins the selected version and checks the downloaded JAR against its published SHA-512 digest.
+- **Upload files** — Drop local `.jar` files or choose **Browse files**. MC Run checks the archive and rejects obvious loader mismatches. Verify game version and server compatibility yourself.
+- **CurseForge** — Search, direct downloads and manifest imports are unavailable. You can still manage installed JARs or upload trusted files.
+
+Choose **Add** to review your selection, then **Create server** or **Save changes** to install it. Local files stay in the browser until you submit. Add required dependencies separately. On a running server, choose **Restart now** or **Later**. Changes take effect at the next start.
+
+Use **Disable** to keep a managed JAR outside the active `mods/` folder and **Enable** to restore it. You can also remove managed JARs entirely. Files copied directly into `mods/` remain unmanaged. If a load fails, check **Logs** for missing dependencies or incompatible versions.
+
+## Import a Prism Launcher instance
+
+1. In **New server**, select **Import Prism Launcher ZIP**. Choose a native Prism export with the mods folder included.
+2. Review the bundled JARs and deselect client-only mods.
+3. Under **Folders to mount**, review the directories directly under `minecraft/` or `.minecraft/`. The preview selects `config/`, `defaultconfigs/` and `kubejs/` when present. Each selected folder is copied and mounted at its original path.
+4. Name the server and select **Create server**.
+
+The import creates a **fresh Minecraft 1.20.1 world with Forge**. The default image uses Forge 47.3.6. The preview warns if the instance requests a different Forge build. To change bundled mods later, use **Disable** or **Enable** in **Mods**, save and restart.
+
+## Add a server folder
+
+Open **Edit server config → Folders**, enter a path relative to the server folder and choose **Add folder**. Attach a ZIP to populate a new folder, or leave the ZIP field blank to mount an existing folder or create an empty one. Restart the server to apply the mount.
+
+### Upload limits
+
+- Each mod JAR defaults to a 128 MiB limit. One request can include up to 100 files and 512 MiB including form data.
+- Prism and folder ZIPs default to a 2 GiB upload limit. Archives also have a 2 GiB expanded-size limit and a 20,000-entry limit. Unused Prism uploads expire after 30 minutes.
+
+Administrators can [adjust upload limits](docker-architecture.md#upload-settings).
+
+## Read logs and send commands
+
+**Logs** shows the last 200 lines even when RCON is disabled. Choose 50 to 1,000 lines, refresh manually or copy the output. Active servers refresh every five seconds while the tab is visible. Scroll up to pause and choose **Jump to latest** to resume.
+
+Copy any startup errors before stopping or restarting the world. MC Run removes the container when it stops a server. Check logs for player chat and IP addresses before sharing them.
+
+To send a command, enable RCON in **Edit server config → Server settings**, set a strong password, save and restart. Open **Console**, enter a command such as `list` and choose **Send command**. Restrict access to the RCON port to trusted administrators.
