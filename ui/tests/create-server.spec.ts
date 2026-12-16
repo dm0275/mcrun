@@ -19,7 +19,7 @@ async function fillCreateForm(page: Page) {
 }
 
 test('submits the Forge world and shows the creation result', async ({ page }) => {
-  await openDashboard(page, 201, { worldName: 'worldwar', status: 'created' }, true);
+  await openDashboard(page, 201, { worldName: 'worldwar', status: 'starting', type: 'forge' }, true);
 
   const dialog = await fillCreateForm(page);
   await expect(dialog.getByRole('checkbox', { name: 'Show in LAN Games' })).toBeChecked();
@@ -35,7 +35,7 @@ test('submits the Forge world and shows the creation result', async ({ page }) =
     type: 'forge',
     showInLanGames: true,
   });
-  await expect(page.getByText('worldwar is created.')).toBeVisible();
+  await expect(page.getByText('worldwar is starting.')).toBeVisible();
   await expect(dialog).toBeHidden();
 });
 
@@ -46,6 +46,8 @@ test('shows a server creation error in the open form', async ({ page }) => {
   await expect(dialog.getByRole('checkbox', { name: 'Show in LAN Games' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Create server' }).click();
   await expect(dialog.getByText('Game port is already in use')).toBeVisible();
+  await expect(dialog.getByLabel('World name')).toHaveValue(' worldwar ');
+  await expect(dialog.getByLabel('Server type')).toHaveValue('forge');
 });
 
 test('turns off discovery for a running world from Settings', async ({ page }) => {

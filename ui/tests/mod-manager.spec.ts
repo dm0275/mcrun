@@ -7,9 +7,9 @@ async function dashboard(page: Page) {
     mods: [{ source: 'curseforge', name: 'Existing', fileName: 'existing.jar', curseforge: { projectId: 123 } }],
   };
   await page.route('**/api/capabilities', (r) => r.fulfill({ json: {} }));
-  await page.route('**/api/servers', (r) => r.fulfill({ json: r.request().method() === 'GET'
-    ? [{ worldName: 'test', status: 'running', hasCompose: true, metadata }]
-    : { status: 'created', worldName: 'new' } }));
+  await page.route('**/api/servers', (r) => r.request().method() === 'GET'
+    ? r.fulfill({ json: [{ worldName: 'test', status: 'running', hasCompose: true, metadata }] })
+    : r.fulfill({ status: 201, json: { status: 'starting', worldName: 'new', type: 'forge' } }));
   await page.route('**/api/servers/test', (r) => {
     Object.assign(metadata, r.request().postDataJSON());
     return r.fulfill({ json: { metadata } });

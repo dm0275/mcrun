@@ -1,8 +1,10 @@
 package minecraft
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -84,41 +86,53 @@ func TestGetComposeFile(t *testing.T) {
 }
 
 func TestStartServer(t *testing.T) {
-	type args struct {
-		mcconfig *MinecraftConfig
+	cfg := provisionTestWorld(t)
+	cfg.MinMemory, cfg.MaxMemory = "2G", "6G"
+	installComposeStub(t, cfg.dockerComposeFile, `
+[ "$#" -eq 5 ] && [ "$4" = up ] && [ "$5" = -d ] || exit 2
+[ "$JAVA_MIN_MEM" = 2G ] && [ "$JAVA_MAX_MEM" = 6G ] || exit 3
+`)
+	if err := StartServer(cfg); err != nil {
+		t.Fatal(err)
 	}
-	tests := []struct {
-		name    string
-		args    args
-		wantErr bool
-	}{
-		// TODO: Add test cases.
+	t.Setenv("COMPOSE_FAILURE", "port is already allocated")
+	if err := StartServer(cfg); !errors.Is(err, ErrPortBind) {
+		t.Fatalf("expected port conflict, got %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if err := StartServer(tt.args.mcconfig); (err != nil) != tt.wantErr {
-				t.Errorf("StartServer() error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
+	t.Setenv("COMPOSE_FAILURE", "daemon unavailable")
+	if err := StartServer(cfg); err == nil || errors.Is(err, ErrPortBind) {
+		t.Fatalf("expected a non-port error, got %v", err)
 	}
 }
 
 func TestStopServer(t *testing.T) {
-	type args struct {
-		dockerComposeFile string
+	cfg := provisionTestWorld(t)
+	installComposeStub(t, cfg.dockerComposeFile, `[ "$#" -eq 4 ] && [ "$4" = down ] || exit 2`)
+	if err := StopServer(cfg.dockerComposeFile); err != nil {
+		t.Fatal(err)
 	}
-	tests := []struct {
-		name    string
-		args    args
-		wantErr bool
-	}{
-		// TODO: Add test cases.
+	t.Setenv("COMPOSE_FAILURE", "daemon unavailable")
+	if err := StopServer(cfg.dockerComposeFile); err == nil {
+		t.Fatal("stop succeeded after Compose failed")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if err := StopServer(tt.args.dockerComposeFile); (err != nil) != tt.wantErr {
-				t.Errorf("StopServer() error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
+}
+
+func installComposeStub(t *testing.T, composeFile, check string) {
+	t.Helper()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("COMPOSE_FAILURE", "")
+	t.Setenv("EXPECTED_COMPOSE", composeFile)
+	script := `#!/bin/sh
+set -eu
+[ "$1" = compose ] && [ "$2" = -f ] && [ "$3" = "$EXPECTED_COMPOSE" ] || exit 1
+` + check + `
+if [ -n "$COMPOSE_FAILURE" ]; then
+	echo "$COMPOSE_FAILURE" >&2
+	exit 1
+fi
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
 	}
 }
