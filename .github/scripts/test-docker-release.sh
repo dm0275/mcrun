@@ -35,6 +35,13 @@ File.write(File.join(ARGV[0], 'verify'), steps[plan]['run'])
 File.write(File.join(ARGV[0], 'publish'), steps.last['run'])
 RUBY
 
+# Docker reads the project file without Git. CI reads the same version from a commit.
+cp scripts/docker-release-tag.sh "$tmp/"
+git show HEAD:build.gradle.kts > "$tmp/build.gradle.kts"
+image_tag=$(cd "$tmp" && sh docker-release-tag.sh)
+[[ "$image_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ "$image_tag" == "$(bash scripts/docker-release-tag.sh HEAD)" ]]
+
 export PATH="$tmp:$PATH"
 export BEFORE_SHA=previous
 cat > "$tmp/git" <<'MOCK'
