@@ -82,7 +82,11 @@ The CI summary shows overall Go statement coverage. The Go and frontend logs con
 
 ### Publish the dashboard image
 
-A Docker release starts with a version bump in `build.gradle.kts`, for example from `0.5.0` to `0.6.0`. After that bump reaches `main` and the Go and frontend checks pass, GitHub Actions publishes `dm0275/mcrun:v0.6.0` for Linux amd64 and arm64 and points `dm0275/mcrun:latest` to the same image. Pin the version tag to control when a deployment upgrades. The publish job uses the `DOCKERUSERNAME` and `DOCKERTOKEN` repository secrets for Docker Hub. [Docker Hub access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/)
+A Docker release starts with a version increase in `build.gradle.kts`, for example from `0.5.0` to `0.6.0`. After the bump reaches `main` and required checks pass, GitHub Actions builds and verifies a Linux amd64 and arm64 image. Review the source, changes and digest in the run summary before approving publication.
+
+The approved job rechecks the saved image and release state, then verifies the version tag before pointing `latest` at the same digest. Pin the version tag to control when a deployment upgrades.
+
+If publication fails partway through, rerun the failed job within the image artifact's seven-day retention period and review the deployment again. Reuse the same build. A different digest for an existing version stops publication.
 
 To push a specific tag manually from a workstation, sign in to Docker Hub and select a Buildx builder that supports both platforms. GitHub Actions manages the `latest` release tag. Set `MCRUN_IMAGE` to push to a different repository. [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/)
 
