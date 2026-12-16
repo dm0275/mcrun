@@ -43,6 +43,19 @@ type PrismArchive struct {
 	directories []string
 }
 
+// Both importers use slash-separated names and accept only regular files
+// and directories. Check the mode even for names ending in a slash.
+func zipMemberName(entry *zip.File) (string, error) {
+	name := strings.TrimSuffix(entry.Name, "/")
+	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00\r\n") {
+		return "", fmt.Errorf("invalid ZIP path %q", entry.Name)
+	}
+	if kind := entry.Mode().Type(); kind != 0 && kind != os.ModeDir {
+		return "", fmt.Errorf("ZIP entry %q is not a regular file or directory", entry.Name)
+	}
+	return name, nil
+}
+
 // ReadPrismArchive indexes an archive. The reader must remain open for extraction.
 func ReadPrismArchive(src io.ReaderAt, size int64) (*PrismArchive, error) {
 	archive, err := zip.NewReader(src, size)
@@ -56,12 +69,9 @@ func ReadPrismArchive(src io.ReaderAt, size int64) (*PrismArchive, error) {
 	var manifest *zip.File
 	var expanded uint64
 	for _, entry := range archive.File {
-		name := strings.TrimSuffix(entry.Name, "/")
-		if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:") {
-			return nil, fmt.Errorf("invalid ZIP path %q", entry.Name)
-		}
-		if !entry.Mode().IsRegular() && !entry.FileInfo().IsDir() {
-			return nil, fmt.Errorf("ZIP entry %q is not a regular file or directory", entry.Name)
+		name, err := zipMemberName(entry)
+		if err != nil {
+			return nil, err
 		}
 		if entry.UncompressedSize64 > maxPrismExpanded-expanded {
 			return nil, fmt.Errorf("Prism ZIP exceeds the 2 GiB expanded size limit")
@@ -230,6 +240,11 @@ func (pack *PrismArchive) Extract(root string, mods []string, mountDirs ...strin
 	if err != nil {
 		return err
 	}
+	tree, err := openFileTree(root)
+	if err != nil {
+		return err
+	}
+	defer tree.Close()
 	mounts := make(map[string]bool, len(selected))
 	for _, dir := range selected {
 		mounts[dir] = true
@@ -237,7 +252,7 @@ func (pack *PrismArchive) Extract(root string, mods []string, mountDirs ...strin
 	for _, dir := range pack.directories {
 		first, _, _ := strings.Cut(dir, "/")
 		if mounts[first] {
-			if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+			if err := tree.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
 				return err
 			}
 		}
@@ -248,14 +263,14 @@ func (pack *PrismArchive) Extract(root string, mods []string, mountDirs ...strin
 		if entry == nil {
 			return fmt.Errorf("Prism mod %q is missing from the archive", name)
 		}
-		if err := extractZipFile(root, file, entry); err != nil {
+		if err := extractZipFile(tree, file, entry); err != nil {
 			return err
 		}
 	}
 	for file, entry := range pack.files {
 		first, _, _ := strings.Cut(file, "/")
 		if mounts[first] {
-			if err := extractZipFile(root, file, entry); err != nil {
+			if err := extractZipFile(tree, file, entry); err != nil {
 				return err
 			}
 		}
@@ -263,9 +278,9 @@ func (pack *PrismArchive) Extract(root string, mods []string, mountDirs ...strin
 	return nil
 }
 
-func extractZipFile(root, name string, entry *zip.File) error {
-	target := filepath.Join(root, filepath.FromSlash(name))
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+func extractZipFile(tree *fileTree, name string, entry *zip.File) error {
+	target := filepath.FromSlash(name)
+	if err := tree.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}
 	src, err := entry.Open()
@@ -273,7 +288,7 @@ func extractZipFile(root, name string, entry *zip.File) error {
 		return err
 	}
 	defer src.Close()
-	dst, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	dst, err := tree.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}

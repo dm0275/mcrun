@@ -139,6 +139,10 @@ For new worlds, omit `port` or `rconPort` or pass `"auto"` to choose the first a
 
 Server images must come from `dm0275/minecraft-server`. Use `version` to select a published tag. Entries in `mountDirs` are relative to the server directory, and all bind-mount sources must resolve under `MCRUN_DIR`. These restrictions also apply when starting a saved server.
 
+Keep `MCRUN_DIR`, each server's top-level directory, Compose files, metadata and temporary staging directories writable only by trusted host administrators and mcrun. Give game containers write access only to their configured bind sources. The provisioning lock coordinates the dashboard and CLI. It cannot prevent other processes from changing files inside mounts. Pause external writers during updates and restores, particularly for shared folders or managed JARs.
+
+The configured Go toolchain uses [directory-relative filesystem operations](https://pkg.go.dev/os#Root) for directory creation, ZIP extraction, mount publication and managed JAR moves. Builds with Go versions before 1.25 use path checks that require stable directories during these operations. A failed mod rollback can leave a `.managed-mods-*` recovery directory in the server directory. Check the reported path and compare its files with the active and disabled mods before cleaning it up.
+
 ```bash
 curl -X POST http://127.0.0.1:8080/servers \
   -H 'Content-Type: application/json' \

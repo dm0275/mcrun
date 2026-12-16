@@ -131,8 +131,8 @@ volumes:
 		return err
 	}
 
-	err := os.WriteFile(dockerComposeFilePath, data.Bytes(), 0644)
-	if err != nil {
+	// Publish a complete file without truncating an existing hard-linked file.
+	if err := writeServerFile(dockerComposeFilePath, data.Bytes()); err != nil {
 		return err
 	}
 
