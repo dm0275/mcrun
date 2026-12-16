@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "test": "npm run test:unit && playwright test",
-    "test:unit": "node --test unit/*.test.mjs",
+    "test:unit": "node --test --experimental-test-coverage --test-coverage-include=src/api.ts unit/*.test.mjs",
     "test:integration": "npm run build && go test -mod=readonly -tags=integration -count=1 -run '^TestDashboardIntegration$' -v ../pkg/api",
     "preview": "vite preview"
   },

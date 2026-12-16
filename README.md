@@ -63,9 +63,22 @@ npm test
 npm run test:integration
 ```
 
-`npm test` runs the API client unit tests and the Vite browser suite with mocked API responses. Run `npm run test:unit` for the client tests alone.
+`npm test` runs the API client unit tests and the Vite browser suite with mocked API responses. Run `npm run test:unit` for the client tests alone. The Node coverage report measures only `ui/src/api.ts`.
 
 `npm run test:integration` builds the production dashboard and serves it from the Go HTTP handler on a temporary loopback port. Chromium exercises creation, a rejected port conflict, refresh, stop, start and deletion. The test uses a temporary data directory and a simulated Docker CLI. It needs no Docker daemon or Minecraft installation.
+
+### Required checks
+
+For pull requests to `main` and pushes to `main`, `All checks passed` requires the Gradle build, Go validation, frontend and security jobs to succeed. The frontend job runs both test commands above. Go validation runs vet with the integration harness enabled and tests the regular suite with race detection. To reproduce the Go checks from the repository root, run
+
+```bash
+go vet -mod=readonly -tags=integration ./...
+mkdir -p build
+go test -mod=readonly -race -count=1 -coverpkg=./... -coverprofile=build/go-coverage.out ./...
+go tool cover -func=build/go-coverage.out
+```
+
+The CI summary shows overall Go statement coverage. The Go and frontend logs contain the function breakdown and API client coverage respectively. Coverage is reported for comparison without a minimum percentage.
 
 ### Publish the dashboard image
 
