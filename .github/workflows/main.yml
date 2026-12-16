@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       release_tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +46,21 @@ jobs:
           fi
       - name: Build and test with Gradle
         run: bash .github/scripts/gradle-build.sh
+      - name: Read the generated project version
+        id: version
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          version=$(cat build/version.txt)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected a numeric project version in build/version.txt"
+            exit 1
+          fi
+          if [[ -n "$RELEASE_TAG" && "v$version" != "$RELEASE_TAG" ]]; then
+            echo "::error::The generated version does not match the release tag"
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
   go_validation:
     name: Go vet, race detection and coverage
@@ -171,6 +187,8 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: false
+          build-args: |
+            VERSION=${{ needs.build.outputs.version }}
           outputs: type=oci,dest=${{ runner.temp }}/release.tar
           labels: |
             org.opencontainers.image.version=${{ env.RELEASE_TAG }}

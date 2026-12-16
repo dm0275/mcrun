@@ -30,10 +30,30 @@ abort unless steps[login]['with'] == {'username' => '${{ secrets.DOCKER_USERNAME
 abort unless steps.select { |s| s.to_s.include?('secrets.DOCKER_') } == [steps[login]]
 abort unless steps[plan]['run'] == build['steps'].find { |s| s['id'] == 'plan' }['run']
 File.write(File.join(ARGV[0], 'detect'), jobs['build']['steps'].find { |s| s['id'] == 'release' }['run'])
+File.write(File.join(ARGV[0], 'version'), jobs['build']['steps'].find { |s| s['id'] == 'version' }['run'])
+abort unless jobs['build']['outputs']['version'] == '${{ steps.version.outputs.version }}'
+args = build['steps'].find { |s| s['id'] == 'build_image' }['with']['build-args']
+abort unless args.lines.map(&:strip).include?('VERSION=${{ needs.build.outputs.version }}')
 File.write(File.join(ARGV[0], 'artifact'), steps.first['run'])
 File.write(File.join(ARGV[0], 'verify'), steps[plan]['run'])
 File.write(File.join(ARGV[0], 'publish'), steps.last['run'])
 RUBY
+
+# Only a valid Gradle output matching the release tag can reach Docker.
+(
+  cd "$tmp"
+  mkdir build
+  if bash -eo pipefail version 2>/dev/null; then exit 1; fi
+  for invalid in '' 'dev' 'v1.2.3' '1.2.2' $'1.2.3\nBUILD SUCCESSFUL'; do
+    printf '%s\n' "$invalid" > build/version.txt
+    if bash -eo pipefail version >/dev/null; then exit 1; fi
+  done
+  [[ ! -s "$GITHUB_OUTPUT" ]]
+  printf '1.2.3\n' > build/version.txt
+  bash -eo pipefail version
+  [[ $(cat "$GITHUB_OUTPUT") == version=1.2.3 ]]
+  : > "$GITHUB_OUTPUT"
+)
 
 export PATH="$tmp:$PATH"
 export BEFORE_SHA=previous

@@ -1,3 +1,5 @@
+ARG VERSION=dev
+
 FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
@@ -15,10 +17,16 @@ COPY main.go ./
 COPY cmd/ cmd/
 COPY pkg/ pkg/
 COPY utils/ utils/
-RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -o /out/mcrun .
+ARG VERSION
+RUN test -n "$VERSION" && \
+    CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath \
+      -ldflags "-X github.com/dm0275/mcrun/pkg/version.version=$VERSION" -o /out/mcrun .
 
 FROM docker:29-cli
 COPY --from=backend /out/mcrun /usr/local/bin/mcrun
+# Exercise the target binary on each platform before shipping the image.
+ARG VERSION
+RUN --network=none actual="$(mcrun version)" && test "$actual" = "Version: $VERSION"
 COPY --from=frontend /src/ui/dist /opt/mcrun/ui
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
