@@ -122,6 +122,24 @@ func TestMountRejectsLinkedParentAndPreservesSiblings(t *testing.T) {
 	assertNoStaging(t, cfg.RootDir, ".mount-")
 }
 
+func TestModMovesStayInWorld(t *testing.T) {
+	cfg := provisionTestWorld(t)
+	cfg.ModsDir = t.TempDir()
+	jar := filepath.Join(cfg.ModsDir, "keep.jar")
+	if err := os.WriteFile(jar, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg.ExistingMods = []mods.Spec{{Source: mods.SourceLocal, FileName: "keep.jar"}}
+	err := ApplyMods(context.Background(), cfg, nil, 0, func() error {
+		t.Fatal("unexpected save")
+		return nil
+	})
+	if !errors.Is(err, ErrOutsideDataDir) || readTestFile(t, jar) != "keep" {
+		t.Fatalf("expected rejection without changing external JAR, got %v", err)
+	}
+	assertNoStaging(t, cfg.RootDir, ".managed-mods-")
+}
+
 func TestModRollbackPreservesReplacements(t *testing.T) {
 	for _, replace := range []bool{false, true} {
 		name := "restore original"

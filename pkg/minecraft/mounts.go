@@ -130,7 +130,7 @@ func stageMount(tree *fileTree, staging, dir string, archive io.ReaderAt, size i
 	root := tree.Name()
 	first := dir
 	for parent := filepath.Dir(first); parent != "."; parent = filepath.Dir(parent) {
-		if _, err := os.Lstat(filepath.Join(root, parent)); err == nil {
+		if _, err := tree.Lstat(parent); err == nil {
 			break
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
@@ -160,7 +160,7 @@ func stageMount(tree *fileTree, staging, dir string, archive io.ReaderAt, size i
 		if current != first {
 			return ErrInvalidMountPath
 		}
-		if _, err := os.Lstat(target); err == nil {
+		if _, err := tree.Lstat(first); err == nil {
 			return fmt.Errorf("%w: %q already exists", ErrMountConflict, first)
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err

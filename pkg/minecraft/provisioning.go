@@ -120,7 +120,11 @@ func resolvedChild(root, target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	relative, err := filepath.Rel(root, resolved)
+	return localChild(root, resolved)
+}
+
+func localChild(root, target string) (string, error) {
+	relative, err := filepath.Rel(root, target)
 	if err != nil || relative == "." || !filepath.IsLocal(relative) {
 		return "", fmt.Errorf("%w: %q", ErrOutsideDataDir, target)
 	}
@@ -134,9 +138,8 @@ func validateDataPaths(dataDir string, targets ...string) error {
 		return err
 	}
 	for _, target := range targets {
-		relative, err := filepath.Rel(dataDir, target)
-		if err != nil || relative == "." || !filepath.IsLocal(relative) {
-			return fmt.Errorf("%w: %q", ErrOutsideDataDir, target)
+		if _, err := localChild(dataDir, target); err != nil {
+			return err
 		}
 		if _, err := resolvedChild(root, target); err != nil {
 			return err
