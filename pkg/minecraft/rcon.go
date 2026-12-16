@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"time"
+	"unicode/utf8"
 )
 
 // RCON packet types.
@@ -14,6 +15,11 @@ const (
 	rconTypeAuth     int32 = 3
 	rconTypeCommand  int32 = 2
 	rconTypeResponse int32 = 0
+
+	// The length excludes its own prefix and includes the ID, type and two NULs.
+	rconPacketOverhead = 4 + 4 + 2
+	// Allow a 4096-character reply even when the server chunks before UTF-8 encoding.
+	maxRconReplyLength = rconPacketOverhead + 4096*utf8.UTFMax
 )
 
 // SendRconCommand connects to the server via RCON, authenticates, and sends a command.
@@ -90,32 +96,21 @@ func readPacket(r io.Reader) (*rconPacket, error) {
 	if err := binary.Read(r, binary.LittleEndian, &length); err != nil {
 		return nil, err
 	}
+	if length < rconPacketOverhead || length > maxRconReplyLength {
+		return nil, fmt.Errorf("invalid RCON packet length: %d", length)
+	}
 
 	data := make([]byte, length)
 	if _, err := io.ReadFull(r, data); err != nil {
 		return nil, err
 	}
-
-	buf := bytes.NewReader(data)
-	var id, pktType int32
-	if err := binary.Read(buf, binary.LittleEndian, &id); err != nil {
-		return nil, err
-	}
-	if err := binary.Read(buf, binary.LittleEndian, &pktType); err != nil {
-		return nil, err
-	}
-
-	bodyBytes, err := io.ReadAll(buf)
-	if err != nil {
-		return nil, err
-	}
-	if len(bodyBytes) >= 2 {
-		bodyBytes = bodyBytes[:len(bodyBytes)-2]
+	if data[length-2] != 0 || data[length-1] != 0 {
+		return nil, fmt.Errorf("invalid RCON packet terminator")
 	}
 
 	return &rconPacket{
-		ID:   id,
-		Type: pktType,
-		Body: string(bodyBytes),
+		ID:   int32(binary.LittleEndian.Uint32(data[:4])),
+		Type: int32(binary.LittleEndian.Uint32(data[4:8])),
+		Body: string(data[8 : length-2]),
 	}, nil
 }
