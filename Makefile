@@ -22,7 +22,11 @@ build: ## Build the dashboard image
 
 docker-push: ## Build and push the dashboard image for amd64 and arm64 (requires TAG)
 	@test -n "$(TAG)" || { printf '%s\n' 'Usage: make docker-push TAG=<version>'; exit 1; }
-	docker buildx build --platform linux/amd64,linux/arm64 --tag "$(MCRUN_IMAGE):$(TAG)" --push .
+	./gradlew writeVersion
+	@set -e; version=$$(cat build/version.txt); \
+	test "v$$version" = "$(TAG)" || { echo "TAG must match the Gradle version (vX.Y.Z)" >&2; exit 1; }; \
+	docker buildx build --platform linux/amd64,linux/arm64 --build-arg "VERSION=$$version" \
+		--tag "$(MCRUN_IMAGE):$(TAG)" --push .
 
 define sync-announcer
 	@if $(COMPOSE) $(1) exec -T mcrun mcrun advertise-lan --check-support >/dev/null 2>&1; then \

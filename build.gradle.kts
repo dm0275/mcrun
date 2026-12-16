@@ -17,6 +17,22 @@ go {
     ldFlags = mapOf("github.com/dm0275/mcrun/pkg/version.version" to "$version")
 }
 
+val writeVersion by tasks.registering {
+    group = "build"
+    description = "Write the project version for Docker builds."
+    val releaseVersion = project.version.toString()
+    val versionFile = layout.buildDirectory.file("version.txt")
+    inputs.property("version", releaseVersion)
+    outputs.file(versionFile)
+    doLast {
+        versionFile.get().asFile.writeText("$releaseVersion\n")
+    }
+}
+
+tasks.named("build") {
+    dependsOn(writeVersion)
+}
+
 tasks.register<Exec>("dev") {
     group = "application"
     description = "Run the Go API and Vite dev server until cancelled."

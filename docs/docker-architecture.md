@@ -24,6 +24,16 @@ Minecraft containers run independently. Use **Stop server** in the dashboard or 
 
 Run `make rebuild` to build the dashboard image from the checkout and recreate the service on loopback. Use `make build` to build only or `make up` to start the source configuration. For a published image, keep using `make deploy` when you change settings.
 
+Local source builds report `Version: dev` by default. To test a versioned image, use a JDK such as Java 21 and run the following from the repository root.
+
+```bash
+./gradlew writeVersion
+docker build --build-arg VERSION="$(cat build/version.txt)" -t mcrun:local .
+docker run --rm mcrun:local version
+```
+
+The full Gradle build also writes `build/version.txt`. Docker checks the compiled CLI version on each target platform. Cross-platform builds need a builder that can run both architectures.
+
 ## Network settings
 
 The dashboard can control the host Docker daemon. Restrict the dashboard, API and RCON to trusted administrators. Players connect to the published game port. [Docker daemon security](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)
@@ -103,7 +113,7 @@ The approved job rechecks the saved image and release state, then verifies the v
 
 If publication fails partway through, rerun the failed job within the image artifact's seven-day retention period and review the deployment again. Reuse the same build. A different digest for an existing version stops publication.
 
-For an authorized manual build, set `RELEASE_TAG` to the new version tag. To publish it from a workstation, sign in to Docker Hub and select a Buildx builder that supports both platforms. GitHub Actions manages the `latest` release tag. Set `MCRUN_IMAGE` to push to a different repository. [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/)
+For an authorized manual build, set `RELEASE_TAG` to the project version prefixed with `v`. The Make target runs `./gradlew writeVersion` and checks the tag against the generated file before pushing. Use a JDK and a Buildx builder that supports both platforms. GitHub Actions manages the `latest` release tag. Set `MCRUN_IMAGE` to push to a different repository. [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/)
 
 ```bash
 docker login

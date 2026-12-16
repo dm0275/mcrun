@@ -1,3 +1,5 @@
+ARG VERSION=dev
+
 FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
@@ -15,21 +17,16 @@ COPY main.go ./
 COPY cmd/ cmd/
 COPY pkg/ pkg/
 COPY utils/ utils/
-COPY build.gradle.kts scripts/docker-release-tag.sh ./
-RUN set -eu; \
-    sh docker-release-tag.sh > /tmp/release-tag; \
-    [ "$(wc -l < /tmp/release-tag)" -eq 1 ] || { echo "Expected one numeric Gradle release version" >&2; exit 1; }; \
-    tag=$(cat /tmp/release-tag); \
-    version=${tag#v}; \
+ARG VERSION
+RUN test -n "$VERSION" && \
     CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath \
-      -ldflags "-X github.com/dm0275/mcrun/pkg/version.version=$version" -o /out/mcrun .; \
-    printf 'Version: %s\n' "$version" > /out/expected-version
+      -ldflags "-X github.com/dm0275/mcrun/pkg/version.version=$VERSION" -o /out/mcrun .
 
 FROM docker:29-cli
 COPY --from=backend /out/mcrun /usr/local/bin/mcrun
 # Exercise the target binary on each platform before shipping the image.
-RUN --network=none --mount=from=backend,source=/out/expected-version,target=/tmp/expected-version \
-    set -o pipefail && mcrun version | diff - /tmp/expected-version
+ARG VERSION
+RUN --network=none actual="$(mcrun version)" && test "$actual" = "Version: $VERSION"
 COPY --from=frontend /src/ui/dist /opt/mcrun/ui
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
