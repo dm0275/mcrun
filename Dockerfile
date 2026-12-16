@@ -5,7 +5,7 @@ RUN npm ci
 COPY ui/ ./
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS backend
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS backend
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
