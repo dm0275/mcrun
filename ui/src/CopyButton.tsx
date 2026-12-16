@@ -1,7 +1,7 @@
 import { RefObject, useEffect, useState } from 'react';
 
 interface CopyButtonProps {
-  text: RefObject<HTMLElement>;
+  text: RefObject<HTMLElement | null>;
   label: string;
   caption?: string;
   disabled?: boolean;

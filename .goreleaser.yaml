@@ -26,5 +26,5 @@ builds:
       - -X github.com/dm0275/mcrun/pkg/version.version="{{.Version}}"
 
 archives:
-  - format: binary
+  - formats: [binary]
     name_template: "{{ .ProjectName }}-{{ .Os }}-{{ .Arch }}"
