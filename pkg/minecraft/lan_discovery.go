@@ -66,7 +66,7 @@ func SetWorldLANDiscovery(world string, enabled bool) error {
 		return err
 	}
 	meta.ShowInLANGames = &enabled
-	return saveMetadata(filepath.Join(filepath.Dir(composeFile), world, metadataFileName), meta)
+	return saveMetadata(filepath.Join(filepath.Dir(composeFile), world), meta)
 }
 
 // LANWorlds lists the actual published game ports of enabled, running worlds.

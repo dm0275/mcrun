@@ -45,7 +45,6 @@ func GenerateComposeFile(mcconfig *MinecraftConfig) error {
 	if err := mcconfig.prepareMountSources(); err != nil {
 		return err
 	}
-	dockerComposeFilePath := composePath(mcconfig.McRunDir, mcconfig.WorldName)
 	dockerComposeData := `services:
   {{ quote .WorldName }}:
     tty: true
@@ -132,11 +131,11 @@ volumes:
 	}
 
 	// Publish a complete file without truncating an existing hard-linked file.
-	if err := writeServerFile(dockerComposeFilePath, data.Bytes()); err != nil {
+	if err := writeServerFile(mcconfig.McRunDir, composeFileName(mcconfig.WorldName), data.Bytes()); err != nil {
 		return err
 	}
 
-	mcconfig.dockerComposeFile = dockerComposeFilePath
+	mcconfig.dockerComposeFile = composePath(mcconfig.McRunDir, mcconfig.WorldName)
 
 	return nil
 }

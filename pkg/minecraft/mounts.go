@@ -89,7 +89,7 @@ func AddServerMount(world, dir string, archive io.ReaderAt, size int64) (*Server
 	if err := validateDataPaths(home, compose); err != nil {
 		return nil, err
 	}
-	previous, err := os.ReadFile(compose)
+	previous, err := readServerFile(home, composeFileName(world))
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func AddServerMount(world, dir string, archive io.ReaderAt, size int64) (*Server
 		}
 	}
 	meta.MountDirs = append(meta.MountDirs, dir)
-	if err := commitMount(compose, previous, updated, filepath.Join(root, metadataFileName), meta, publish); err != nil {
+	if err := commitMount(home, world, previous, updated, meta, publish); err != nil {
 		return nil, err
 	}
 	return meta, nil
@@ -170,20 +170,22 @@ func stageMount(tree *fileTree, staging, dir string, archive io.ReaderAt, size i
 }
 
 // The caller holds the provisioning lock across both writes and publication.
-func commitMount(compose string, previous, updated []byte, metadata string, meta *ServerMetadata, publish func() error) error {
-	original, err := os.ReadFile(metadata)
+func commitMount(home, world string, previous, updated []byte, meta *ServerMetadata, publish func() error) error {
+	root := filepath.Join(home, world)
+	compose := composeFileName(world)
+	original, err := readServerFile(root, metadataFileName)
 	if err != nil {
 		return err
 	}
-	if err := writeServerFile(compose, updated); err != nil {
+	if err := writeServerFile(home, compose, updated); err != nil {
 		return err
 	}
-	if err := saveMetadata(metadata, meta); err != nil {
-		return errors.Join(err, writeServerFile(compose, previous))
+	if err := saveMetadata(root, meta); err != nil {
+		return errors.Join(err, writeServerFile(home, compose, previous))
 	}
 	if publish != nil {
 		if err := publish(); err != nil {
-			return errors.Join(err, writeServerFile(metadata, original), writeServerFile(compose, previous))
+			return errors.Join(err, writeServerFile(root, metadataFileName, original), writeServerFile(home, compose, previous))
 		}
 	}
 	return nil
