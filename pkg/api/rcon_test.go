@@ -56,12 +56,20 @@ func TestRconCommandReplies(t *testing.T) {
 			}
 
 			server := NewServer("127.0.0.1", 0)
+			var logs bytes.Buffer
+			server.logger.SetOutput(&logs)
 			done := make(chan error, 1)
 			go func() { done <- serveRconReplies(listener, tc.replies) }()
 			req := httptest.NewRequest(http.MethodPost, "/servers/rcon-test/rcon", strings.NewReader(`{"command":"list"}`))
 			res := httptest.NewRecorder()
 			server.httpServer.Handler.ServeHTTP(res, req)
 			listener.Close() // Unblock Accept if the handler returned before dialing.
+			if strings.Contains(logs.String(), cfg.RconPassword) || strings.Contains(res.Body.String(), cfg.RconPassword) {
+				t.Fatal("RCON password appeared in the request log or HTTP response")
+			}
+			if tc.wantError != "" && !strings.Contains(logs.String(), "rcon command failed") {
+				t.Fatal("expected an RCON failure log")
+			}
 			if err := <-done; err != nil {
 				t.Fatalf("test peer: %v, HTTP response: %s", err, res.Body)
 			}

@@ -50,16 +50,22 @@ Use `http://mcrun:8080` as the proxy upstream for both the dashboard and API. Th
 
 Only the dashboard joins the proxy network. Use a trusted network because other containers on it can reach the management API. Game ports and LAN discovery settings stay unchanged. To return to standalone mode, unset `MCRUN_PROXY_NETWORK` and redeploy with the desired bind IP.
 
-### Test the dashboard
+### Test the application
 
-From the repository root, install the UI dependencies and Chromium, then run the browser tests. The tests start Vite and mock the API in the browser. [Playwright browser setup](https://playwright.dev/docs/browsers)
+Use Go and Node.js 24 on macOS or Linux. From the repository root, run the Go tests, install the locked UI dependencies and [install Chromium for Playwright](https://playwright.dev/docs/browsers).
 
 ```bash
+go test -mod=readonly ./...
 cd ui
 npm ci
 npx playwright install chromium
 npm test
+npm run test:integration
 ```
+
+`npm test` runs the API client unit tests and the Vite browser suite with mocked API responses. Run `npm run test:unit` for the client tests alone.
+
+`npm run test:integration` builds the production dashboard and serves it from the Go HTTP handler on a temporary loopback port. Chromium exercises creation, a rejected port conflict, refresh, stop, start and deletion. The test uses a temporary data directory and a simulated Docker CLI. It needs no Docker daemon or Minecraft installation.
 
 ### Publish the dashboard image
 
