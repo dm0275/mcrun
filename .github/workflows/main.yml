@@ -43,7 +43,8 @@ jobs:
           if [[ "$(printf '%s\n' "$previous_tag" "$release_tag" | sort -V | tail -n 1)" == "$release_tag" ]]; then
             printf 'tag=%s\n' "$release_tag" >> "$GITHUB_OUTPUT"
           fi
-      - run: ./gradlew build
+      - name: Build and test with Gradle
+        run: bash .github/scripts/gradle-build.sh
 
   frontend:
     runs-on: ubuntu-latest
@@ -72,6 +73,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test Gradle retry behavior
+        run: bash .github/scripts/test-gradle-build.sh
       - name: Lint GitHub Actions workflows
         working-directory: ${{ runner.temp }}
         run: |
