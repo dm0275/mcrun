@@ -1,6 +1,78 @@
-# How mcrun uses Docker
+# Docker deployment and architecture
 
-`mcrun` runs the Go API and serves the built React dashboard from one container. It uses **Docker socket sharing** to manage Minecraft servers. The same Docker daemon runs the dashboard and each Minecraft container. Docker-in-Docker would start a separate daemon inside the dashboard container.
+[Published image quick start](../README.md#deploy-a-published-image) · [Dashboard user guide](user-guide.md) · [Backend](backend/README.md)
+
+Run Make commands from the repository root on the Docker host. Use `make` to list all targets.
+
+## Deploy or update the dashboard
+
+Start with the [published image quick start](../README.md#deploy-a-published-image). If migrating from `docker run`, stop the previous dashboard container first and reuse its data directory and web port.
+
+To upgrade or roll back, rerun `make deploy` with the desired [version tag](https://hub.docker.com/r/dm0275/mcrun/tags) and the same bind address and data directory. Save `MCRUN_BIND_IP` in the repository's `.env` file to reuse it across deployments.
+
+| Command | Effect |
+| --- | --- |
+| `make status` | Show the dashboard and LAN announcer containers |
+| `make logs` | Follow their logs. For Minecraft logs, use [the dashboard](user-guide.md#read-logs-and-send-commands). |
+| `make restart` | Restart the dashboard with its current settings |
+| `make stop` | Stop the dashboard and announcer |
+| `make down` | Stop and remove those containers |
+
+Minecraft containers run independently. Use **Stop server** in the dashboard or the [CLI](backend/README.md#use-the-cli) to stop a world.
+
+## Build from source
+
+Run `make rebuild` to build the dashboard image from the checkout and recreate the service on loopback. Use `make build` to build only or `make up` to start the source configuration. For a published image, keep using `make deploy` when you change settings.
+
+## Network settings
+
+The dashboard can control the host Docker daemon. Restrict the dashboard, API and RCON to trusted administrators. Players connect to the published game port. [Docker daemon security](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)
+
+Set these variables in the shell or the repository's `.env` file, then rerun `make deploy` or `make rebuild` as appropriate.
+
+| Setting | Purpose |
+| --- | --- |
+| `MCRUN_BIND_IP` | Required for published images. Use `127.0.0.1` for local access or a specific address assigned to the Docker host for a trusted network. Source builds bind to loopback. |
+| `MCRUN_WEB_PORT` | Host port for the dashboard and API, default `8080`. Open `http://<bind-address>:<web-port>`. |
+| `MCRUN_GAME_HOST` | Hostname or IP shown to players alongside the published game port. Defaults to the dashboard hostname. This changes the displayed address only. |
+| `MCRUN_RCON_HOST` | Host used by the dashboard for published RCON ports. Defaults to `host.docker.internal`. |
+| `MCRUN_DOCKER_SOCKET` | Host socket path, default `/var/run/docker.sock`. |
+
+## Connect a reverse proxy on the same Docker host
+
+Start the proxy stack first so its network exists. Pass the network name to Make each time you run `deploy`, `up`, or `rebuild`, or export it in your shell. Make selects [compose.proxy.yaml](../compose.proxy.yaml) before Compose reads `.env`, so setting the network name in `.env` alone has no effect.
+
+```bash
+make deploy TAG=v0.9.1 MCRUN_BIND_IP=127.0.0.1 MCRUN_PROXY_NETWORK=lan_proxy
+```
+
+Use `http://mcrun:8080` as the proxy upstream for both the dashboard and API. The example binds the host port to loopback. Keep your existing LAN bind IP if you also want direct access from trusted hosts. The proxy always uses container port 8080, even when `MCRUN_WEB_PORT` changes.
+
+Only the dashboard joins the proxy network. Use a trusted network because other containers on it can reach the management API. Game ports and LAN discovery settings stay unchanged. To return to standalone mode, unset `MCRUN_PROXY_NETWORK` and redeploy with the desired bind IP.
+
+## LAN discovery on Linux
+
+LAN discovery defaults to off on every OS. Managed discovery is available only on native Linux Docker Engine. To enable it, add this to the deployment's `.env` file before starting or redeploying the dashboard.
+
+```dotenv
+MCRUN_LAN_DISCOVERY=compose
+```
+
+Once enabled, **Show in LAN Games** is checked by default for each world. Start a world through mcrun and open **Multiplayer** from a Minecraft Java client on the same LAN. The world appears after its published game port answers a Minecraft status request. Change the setting under the world's **Settings** to show or hide the world while the game keeps running.
+
+On a published-image deployment, the announcer uses `MCRUN_BIND_IP` by default. Set `MCRUN_LAN_IP` to choose a different IPv4 address on the Docker host. A source build uses the host's default IPv4 route unless `MCRUN_LAN_IP` is set. To turn discovery off for the deployment, remove `MCRUN_LAN_DISCOVERY` or set it to `off`, then rerun `make deploy` or `make rebuild`.
+
+`make deploy`, `make up`, and `make rebuild` manage one host-networked `mcrun-lan-announcer` container alongside the dashboard. It reads the dashboard's world inventory and staggers announcements across the ready ports. Each world stores its own discovery preference. On upgrade, the dashboard retires the old per-world announcers before serving the shared inventory. [Docker host networking](https://docs.docker.com/engine/network/drivers/host/)
+
+If you bind the dashboard to loopback, set `MCRUN_LAN_IP` to the host's LAN IPv4 address for discovery.
+
+## Upload settings
+
+Set `MCRUN_MOD_MAX_UPLOAD_MIB` to adjust the per-JAR limit (1–512 MiB, default 128). Set `MCRUN_PRISM_MAX_UPLOAD_MIB` to adjust the Prism and folder ZIP limit (default 2048 MiB). [Request and archive limits](user-guide.md#upload-limits) still apply.
+
+## How MC Run uses Docker
+
+`mcrun` runs the Go API and serves the built React dashboard from one container. It uses **Docker socket sharing** to manage Minecraft servers. The same Docker daemon runs the dashboard and each Minecraft container.
 
 ```mermaid
 flowchart LR
@@ -15,18 +87,25 @@ flowchart LR
 2. The API runs `docker compose -f <compose-file> up -d` using the Docker CLI and Compose plugin included in the [dashboard image](../Dockerfile).
 3. The CLI connects through `/var/run/docker.sock`, which the [dashboard Compose file](../compose.yaml) mounts into the container. The daemon creates the Minecraft container alongside the dashboard.
 
-Starting an existing Minecraft server reuses its Compose file. Run `make down` from the repository root to stop and remove the dashboard container. Use the dashboard’s **Stop** action or the `mcrun` CLI to stop a Minecraft server.
-
 ## Why the data path must match
 
 The dashboard reads and writes data under `MCRUN_DIR`, which defaults to `~/.mcrun` on the host. The generated [Minecraft Compose file](../pkg/minecraft/minecraft.go) uses absolute paths from that directory for the world, mods, and configuration mounts.
 
 Docker resolves those paths on the daemon side. The dashboard Compose file therefore mounts the data directory at the same absolute path inside the dashboard container. When the daemon runs in a VM, the bind source must be available to the daemon inside that VM. [Docker bind mounts](https://docs.docker.com/engine/storage/bind-mounts/#considerations-and-constraints)
 
-## Dashboard and RCON access
+Set `MCRUN_DIR` to an absolute host path to change the data directory. Review [storage and permissions](backend/README.md#storage-and-permissions) before sharing folders or restoring backups.
 
-The base Compose configuration publishes the web port on `127.0.0.1`. The published-image deployment binds to the Docker host address supplied in `MCRUN_BIND_IP`. Both use `MCRUN_WEB_PORT` to set the port. [Deployment instructions](../README.md#deploy-a-published-image)
+## Publish a dashboard image
 
-Treat dashboard access as Docker administration because the API can control the daemon through its socket. [Docker daemon security](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)
+A Docker release starts with a version increase in `build.gradle.kts`. After the bump reaches `main` and required checks pass, GitHub Actions builds and verifies a Linux amd64 and arm64 image. Review the source, changes and digest in the run summary before approving publication.
 
-When RCON is enabled, the dashboard connects to the server’s published RCON port through `host.docker.internal`. Set `MCRUN_RCON_HOST` to use a different address. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/#custom-dns-with-extra_hosts)
+The approved job rechecks the saved image and release state, then verifies the version tag before pointing `latest` at the same digest. Pin the version tag to control when a deployment upgrades.
+
+If publication fails partway through, rerun the failed job within the image artifact's seven-day retention period and review the deployment again. Reuse the same build. A different digest for an existing version stops publication.
+
+For an authorized manual build, set `RELEASE_TAG` to the new version tag. To publish it from a workstation, sign in to Docker Hub and select a Buildx builder that supports both platforms. GitHub Actions manages the `latest` release tag. Set `MCRUN_IMAGE` to push to a different repository. [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/)
+
+```bash
+docker login
+make docker-push TAG="$RELEASE_TAG"
+```
