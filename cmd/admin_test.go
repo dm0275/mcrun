@@ -65,3 +65,38 @@ func TestAdminCommands(t *testing.T) {
 		t.Fatal("unrelated admin removed")
 	}
 }
+
+func TestAccountRoleChange(t *testing.T) {
+	local := auth.Local{Directory: t.TempDir()}
+	t.Setenv("MCRUN_DIR", local.Directory)
+	const password = "temporary passphrase for tests"
+	run := func(args ...string) error {
+		cmd := NewCLI().rootCmd
+		cmd.SetIn(strings.NewReader(password + "\n"))
+		cmd.SetArgs(append([]string{"account"}, args...))
+		return cmd.Execute()
+	}
+	if run("set", "alex", "--password-stdin") == nil {
+		t.Fatal("account set requires an explicit role")
+	}
+	if err := run("set", "alex", "--role", "creator", "--password-stdin"); err != nil {
+		t.Fatal(err)
+	}
+	id, revision, ok := local.Authenticate("alex", password)
+	if !ok || id.Role != auth.Creator {
+		t.Fatal("creator unavailable")
+	}
+	if err := run("role", "alex", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	updated, _, ok := local.Authenticate("alex", password)
+	if !ok || updated.Role != auth.Operator || !updated.Matches(id.Principal) {
+		t.Fatal("role change lost the identity or password")
+	}
+	if err := run("role", "alex", "creator"); err != nil {
+		t.Fatal(err)
+	}
+	if local.Current(id, revision) {
+		t.Fatal("old session reactivated")
+	}
+}

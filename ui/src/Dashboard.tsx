@@ -1,13 +1,13 @@
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import App, { WorldLandscape } from './App';
-import { getSession, signIn, signOut } from './api';
+import { Identity, getSession, signIn, signOut } from './api';
 
 // Remount with an empty inventory and mutation cache on any account change.
-function Workspace({ account }: { account: ReactNode }) {
+function Workspace({ account, identity }: { account: ReactNode; identity: Identity }) {
   const [client] = useState(() => new QueryClient());
   useEffect(() => () => client.clear(), [client]);
-  return <QueryClientProvider client={client}><App account={account} /></QueryClientProvider>;
+  return <QueryClientProvider client={client}><App account={account} identity={identity} /></QueryClientProvider>;
 }
 
 export default function Dashboard() {
@@ -60,11 +60,11 @@ export default function Dashboard() {
     }
   }
 
-  if (session.data?.role === 'admin') {
-    return <Workspace key={JSON.stringify([session.data.issuer, session.data.subject])} account={
+  if (session.data) {
+    return <Workspace identity={session.data} key={JSON.stringify([session.data.issuer, session.data.subject])} account={
       <div className="account">
         {error && <span className="error" role="alert">{error}</span>}
-        <span className="muted">{session.data.subject}</span>
+        <span className="muted">{session.data.username ?? session.data.subject} · {session.data.role}</span>
         <button type="button" disabled={busy} onClick={logout}>Sign out</button>
       </div>
     } />;
@@ -72,13 +72,13 @@ export default function Dashboard() {
 
   return (
     <main className="sign-in">
-      <section className="app-shell" aria-label="Administrator sign-in">
+      <section className="app-shell" aria-label="Dashboard sign-in">
         <header className="world-header">
           <WorldLandscape />
           <h1 className="app-title"><span className="grass-block" aria-hidden="true" />mcrun</h1>
         </header>
         <div className="sign-in-body">
-          <h2>Administrator sign-in</h2>
+          <h2>Dashboard sign-in</h2>
           {!window.isSecureContext ? (
             <p role="alert">Open the dashboard over HTTPS or on localhost to sign in securely.</p>
           ) : session.isPending ? (
@@ -95,8 +95,8 @@ export default function Dashboard() {
               {error && <p className="error" role="alert">{error}</p>}
               <button className="btn-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
               <details>
-                <summary>Set up or reset an account</summary>
-                <p>Run this command on the Docker host, replacing <code>admin</code> with your username.</p>
+                <summary>Need an account?</summary>
+                <p>Ask the host administrator to create or reset your account. To provision the first admin, run this on the Docker host.</p>
                 <code>docker compose exec mcrun mcrun admin set admin</code>
               </details>
             </form>

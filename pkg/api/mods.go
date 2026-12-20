@@ -72,7 +72,7 @@ func modLimit() (int64, error) {
 
 // Multipart requests carry the same JSON config plus browser-selected files.
 // The HTTP server cleans up temporary multipart files after this request.
-func decodeServerForm(w http.ResponseWriter, r *http.Request, dest any) ([]mods.Spec, bool) {
+func (s *Server) decodeServerForm(w http.ResponseWriter, r *http.Request, world string, dest any) ([]mods.Spec, bool) {
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	// A third-party browser form can submit multipart data to a LAN address.
 	// Require a header that forces a CORS preflight on cross-origin requests.
@@ -86,6 +86,14 @@ func decodeServerForm(w http.ResponseWriter, r *http.Request, dest any) ([]mods.
 			return nil, false
 		}
 		return nil, true
+	}
+	// Reject unauthorized uploads before buffering multipart data. The save
+	// path checks the final action set again under the provisioning lock.
+	id := identity(r)
+	role := s.access.policy.For(id.Role)
+	if !role.Allows("upload") || world == "" && !role.Allows("mods.own") || world != "" && !s.canAct(id, world, "mods") {
+		deny(w)
+		return nil, false
 	}
 	limit, err := modLimit()
 	if err != nil {
@@ -128,6 +136,11 @@ func decodeServerForm(w http.ResponseWriter, r *http.Request, dest any) ([]mods.
 func (s *Server) saveWithMods(w http.ResponseWriter, ctx context.Context, cfg *minecraft.MinecraftConfig, changed bool, compose bool) bool {
 	var saveErr error
 	save := func() error {
+		if cfg.StorageBudget != nil {
+			if _, err := minecraft.RemainingStorage(cfg.RootDir, *cfg.StorageBudget); err != nil {
+				return err
+			}
+		}
 		if compose {
 			saveErr = minecraft.GenerateComposeFile(cfg)
 			if saveErr != nil {

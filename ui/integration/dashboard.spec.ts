@@ -5,7 +5,7 @@ test('the production dashboard creates, refreshes and deletes a saved world thro
   const login = page.getByRole('button', { name: 'Sign in' });
   await expect(login).toBeVisible();
   await expect(page.getByRole('button', { name: 'New server' })).toHaveCount(0);
-  await page.getByLabel('Username').fill('tester');
+  await page.getByLabel('Username', { exact: true }).fill('tester');
   await page.getByLabel('Password', { exact: true }).fill('wrong password');
   await login.click();
   await expect(page.getByRole('alert')).toContainText('incorrect username or password');
@@ -53,4 +53,54 @@ test('the production dashboard creates, refreshes and deletes a saved world thro
   await page.reload();
   await expect(login).toBeVisible();
   expect((await page.request.get('/servers')).status()).toBe(401);
+});
+
+test('a creator shares a world with an operator and a player', async ({ page }) => {
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const login = async (name: string) => {
+    await page.getByLabel('Username', { exact: true }).fill(name);
+    await page.getByLabel('Password', { exact: true }).fill('temporary test password');
+    await button('Sign in').click();
+    await expect(button('Sign out')).toBeVisible();
+  };
+  await login('creator');
+  await button('New server').click();
+  await expect(page.getByText(/Account limits/)).toBeVisible();
+  await page.getByLabel('World name').fill('sample');
+  await button('Create server').click();
+  await button('Access').click();
+  for (const user of ['operator', 'player']) {
+    await page.getByLabel('Account username').fill(user);
+    await button('Grant access').click();
+    await expect(button(`Remove ${user}`)).toBeVisible();
+  }
+  await button('Sign out').click();
+  await login('player');
+  await expect(page.getByRole('heading', { name: 'sample' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connect to this server' })).toBeVisible();
+  for (const name of ['New server', 'Stop server', 'Edit server config', 'Console', 'Logs', 'Access']) {
+    await expect(button(name)).toHaveCount(0);
+  }
+  await button('Sign out').click();
+  await login('operator');
+  await expect(button('Stop server')).toBeVisible();
+  await expect(button('Logs')).toBeVisible();
+  await expect(button('Access')).toHaveCount(0);
+  await page.getByLabel('More server actions').click();
+  await expect(button('Delete server')).toHaveCount(0);
+  await button('Sign out').click();
+  await login('creator');
+  await button('Access').click();
+  await button('Remove player').click();
+  await expect(button('Remove player')).toHaveCount(0);
+  await button('Sign out').click();
+  await login('player');
+  await expect(page.getByRole('heading', { name: 'No assigned servers' })).toBeVisible();
+  await button('Sign out').click();
+  await login('creator');
+  await page.getByLabel('More server actions').click();
+  await button('Delete server').click();
+  await page.getByRole('button', { name: 'Delete forever' }).click();
+  await expect(page.getByRole('heading', { name: 'No servers yet' })).toBeVisible();
 });

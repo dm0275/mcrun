@@ -96,9 +96,10 @@ export function discardPrismImport(id: string) {
 }
 
 export interface ServerInfo {
+  capabilities?: string[];
   worldName: string;
-  path: string;
-  hasCompose: boolean;
+  path?: string;
+  hasCompose?: boolean;
   status?: string;
   gamePort?: number;
   metadata?: ServerMetadata;
@@ -282,6 +283,15 @@ export function modVersions(target: ModTarget, projectId: string, signal: AbortS
 }
 
 export interface Identity {
+  username?: string;
+  capabilities?: string[];
+  quotas?: {
+    maxOwned: number;
+    maxRunning: number;
+    maxMemoryMiB: number;
+    maxTotalMemoryMiB: number;
+    maxStorageMiB: number;
+  };
   issuer: string;
   subject: string;
   role: string;
@@ -300,4 +310,15 @@ export function signIn(username: string, password: string) {
 
 export function signOut() {
   return request<void>('/auth/logout', { method: 'POST' });
+}
+
+interface AccessList {
+  owner: string;
+  members: { username: string; role: string }[];
+}
+
+export function worldAccess(world: string, change?: { username: string; method: 'POST' | 'DELETE' }) {
+  return request<AccessList>(`/servers/${encodeURIComponent(world)}/access`, change && {
+    method: change.method, body: JSON.stringify({ username: change.username }),
+  });
 }

@@ -599,3 +599,8 @@ body:has(.modal[open]) { overflow: hidden; }
 .app-header { flex-wrap: wrap; }
 .app-header .app-title { margin-right: auto; }
 .account { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; font-size: .85rem; overflow-wrap: anywhere; }
+
+.access-add, .access-row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+.access-add label { flex: 1 1 12rem; }
+.access-row { justify-content: space-between; align-items: center; border-top: 1px solid var(--line); padding-top: .65rem; overflow-wrap: anywhere; }
+.account-limits { font-size: .875rem; padding: .75rem; border: 1px solid var(--line); background: var(--stone); }

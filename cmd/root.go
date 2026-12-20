@@ -28,7 +28,7 @@ func NewCLI() *MinecraftRunCLI {
 	minecraftRunCLI.rootCmd.AddCommand(NewVersionCmd())
 	minecraftRunCLI.rootCmd.AddCommand(servers.NewServersCmd())
 	minecraftRunCLI.rootCmd.AddCommand(api.NewAPICmd())
-	minecraftRunCLI.rootCmd.AddCommand(newAdminCmd())
+	minecraftRunCLI.rootCmd.AddCommand(newAccountCmd("account"), newAccountCmd("admin"))
 	if runtime.GOOS == "linux" {
 		minecraftRunCLI.rootCmd.AddCommand(newAdvertiseLANCmd())
 	}

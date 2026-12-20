@@ -2,7 +2,7 @@
 
 [Install MC Run](../README.md#deploy-a-published-image) · [Docker settings](docker-architecture.md) · [CLI and API](backend/README.md)
 
-Open [the local dashboard](http://127.0.0.1:8080) or use the address your administrator configured. Sign in with a [local administrator account](authentication.md). Select a world in **Servers** to see its controls. **Refresh** reloads the list.
+Open [the local dashboard](http://127.0.0.1:8080) or use the address your administrator configured. Sign in with a [local account](authentication.md). Select a world in **Servers** to see its controls. **Refresh** reloads the list. Your role and assignments determine which worlds and controls appear. Creators and administrators can [share a world from the Access tab](authentication.md#roles-and-world-access).
 
 ## Create a world
 
@@ -27,7 +27,7 @@ For a Forge 1.20.1 server, open **Overview** or **Mods**. This works with existi
 
 1. Check the game address in **Overview**. Set `MCRUN_GAME_HOST` to a hostname players can reach if you use a proxy or manage the server from localhost.
 2. Optionally, open **Choose pack mods**. Uncheck any JARs players should skip, then select **Save pack settings**. This affects future downloads only. The server keeps running with its own mods.
-3. Select **Download Prism pack**. Share the ZIP with players and keep access to the management dashboard restricted to administrators.
+3. Select **Download Prism pack**. Share the ZIP directly or assign players to this world so they can download it themselves.
 4. In Prism Launcher, choose **Add Instance → Import**, select the ZIP and launch the instance. In Minecraft, open **Multiplayer** and select the saved server. LAN discovery can stay off.
 
 MC Run checks the server container for its Forge build when the server starts and when you download a pack. **Overview** shows the last detected build. If the container is gone, MC Run uses the last detected build or, for a server with no saved build, checks the local Docker image. If detection fails, check Docker, start the server and try the download again.

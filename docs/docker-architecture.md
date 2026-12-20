@@ -38,7 +38,7 @@ The full Gradle build also writes `build/version.txt`. Docker checks the compile
 
 ## Network settings
 
-The dashboard can control the host Docker daemon. Restrict the dashboard, API and RCON to trusted administrators. Players connect to the published game port. [Docker daemon security](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)
+The dashboard can control the host Docker daemon. Grant the [least access needed](authentication.md#roles-and-world-access) to dashboard and API users. Restrict direct RCON access to trusted administrators. Players connect to the published game port. [Docker daemon security](https://docs.docker.com/engine/security/#docker-daemon-attack-surface)
 
 Set these variables in the shell or the repository's `.env` file, then rerun `make deploy` or `make rebuild` as appropriate.
 

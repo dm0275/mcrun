@@ -11,7 +11,7 @@ import (
 // ServerInfo describes minimal metadata for a provisioned server directory.
 type ServerInfo struct {
 	WorldName  string          `json:"worldName"`
-	Path       string          `json:"path"`
+	Path       string          `json:"path,omitempty"`
 	HasCompose bool            `json:"hasCompose"`
 	Status     string          `json:"status"`
 	GamePort   int             `json:"gamePort,omitempty"`

@@ -6,10 +6,13 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/dm0275/mcrun/pkg/auth"
 	"github.com/dm0275/mcrun/pkg/mods"
 )
 
 type MinecraftConfig struct {
+	StorageBudget     *int64
+	Owner             *auth.Principal
 	WorldName         string
 	WorldDir          string
 	ModsDir           string

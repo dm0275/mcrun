@@ -13,40 +13,59 @@ import (
 	"golang.org/x/term"
 )
 
-func newAdminCmd() *cobra.Command {
-	admin := &cobra.Command{Use: "admin", Short: "Manage local dashboard administrators"}
+func newAccountCmd(name string) *cobra.Command {
+	admin := &cobra.Command{Use: name, Short: "Manage local dashboard accounts"}
+	var role string
 	var stdin bool
 	set := &cobra.Command{
 		Use:   "set USERNAME",
 		Args:  cobra.ExactArgs(1),
-		Short: "Create an administrator or reset their password",
+		Short: "Create a local account or reset its password and role",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, err := minecraft.McRunHomeDir()
 			if err != nil {
 				return err
+			}
+			if role == "" && name == "admin" {
+				role = auth.Admin
+			}
+			if !auth.ValidRole(role) {
+				return errors.New("set --role to admin, creator, operator or player")
 			}
 			password, err := readAdminPassword(cmd, stdin)
 			if err != nil {
 				return err
 			}
-			if err := (auth.Local{Directory: dir}).SetAdmin(args[0], password); err != nil {
+			if err := (auth.Local{Directory: dir}).SetAccount(args[0], password, role); err != nil {
 				return err
 			}
-			cmd.Printf("Saved administrator %s. Sign in with the new password.\n", args[0])
+			cmd.Printf("Saved %s account %s. Sign in with the new password.\n", role, args[0])
 			return nil
 		},
 	}
+	set.Flags().StringVar(&role, "role", "", "Dashboard role (admin, creator, operator or player)")
 	set.Flags().BoolVar(&stdin, "password-stdin", false, "Read a password from standard input without prompting")
 	admin.AddCommand(set, &cobra.Command{
-		Use:   "remove USERNAME",
-		Args:  cobra.ExactArgs(1),
-		Short: "Remove an administrator and revoke their sessions",
+		Use:   "role USERNAME ROLE",
+		Short: "Change a local account's role and revoke existing sessions",
+		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, err := minecraft.McRunHomeDir()
 			if err != nil {
 				return err
 			}
-			return (auth.Local{Directory: dir}).RemoveAdmin(args[0])
+			return (auth.Local{Directory: dir}).ChangeRole(args[0], args[1])
+		},
+	}, &cobra.Command{
+		Use:   "remove USERNAME",
+		Args:  cobra.ExactArgs(1),
+		Short: "Remove an account and revoke their sessions",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, err := minecraft.McRunHomeDir()
+			if err != nil {
+				return err
+			}
+			return (auth.Local{Directory: dir}).RemoveAccount(args[0])
 		},
 	})
 	return admin

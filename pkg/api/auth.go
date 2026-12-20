@@ -19,14 +19,24 @@ import (
 
 type identityKey struct{}
 
+// An OIDC provider can supply its own session validation and principal
+// lookup without changing the world policy or the stored ownership keys.
+type identityDirectory interface {
+	Current(auth.Identity, string) bool
+	Resolve(auth.Principal) (auth.Identity, bool)
+}
+
 type accessControl struct {
-	local    auth.Local
-	sessions *scs.SessionManager
-	lanToken string
-	logins   chan struct{}
-	mu       sync.Mutex
-	window   time.Time
-	attempts int
+	directories map[string]identityDirectory
+	local       auth.Local
+	policy      auth.Policy
+	policyErr   error
+	sessions    *scs.SessionManager
+	lanToken    string
+	logins      chan struct{}
+	mu          sync.Mutex
+	window      time.Time
+	attempts    int
 }
 
 func newAccessControl(directory string) *accessControl {
@@ -38,11 +48,23 @@ func newAccessControl(directory string) *accessControl {
 	sessions.Cookie.Persist = false
 	sessions.HashTokenInStore = true
 	sessions.Lifetime = 12 * time.Hour
-	return &accessControl{
+	policy, err := auth.LoadPolicy(directory)
+	a := &accessControl{policy: policy, policyErr: err,
 		local:    auth.Local{Directory: directory},
 		sessions: sessions,
 		logins:   make(chan struct{}, 2),
 	}
+	a.directories = map[string]identityDirectory{auth.LocalIssuer: &a.local}
+	return a
+}
+
+func (a *accessControl) resolve(p auth.Principal) (auth.Identity, bool) {
+	dir := a.directories[p.Issuer]
+	if dir == nil {
+		return auth.Identity{}, false
+	}
+	id, ok := dir.Resolve(p)
+	return id, ok && id.Matches(p) && auth.ValidRole(id.Role)
 }
 
 // Compose shares only this short-lived inventory credential with the
@@ -58,7 +80,7 @@ func (a *accessControl) startAnnouncerAccess() error {
 }
 
 // Both URL prefixes pass through this handler after stripping /api.
-// Everything except the explicit public routes requires an administrator.
+// Unrecognized routes stay admin-only. World handlers check their action under the provisioning lock.
 func (a *accessControl) protect(next http.Handler) http.Handler {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -78,8 +100,8 @@ func (a *accessControl) protect(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "sign in to continue")
 			return
 		}
-		if r.URL.Path != "/auth/session" && id.Role != auth.Admin {
-			writeError(w, http.StatusForbidden, "administrator access required")
+		if !a.allowRoute(id, r) {
+			writeError(w, http.StatusForbidden, "permission denied")
 			return
 		}
 		ctx := context.WithValue(r.Context(), identityKey{}, id)
@@ -91,11 +113,12 @@ func (a *accessControl) protect(next http.Handler) http.Handler {
 func (a *accessControl) identity(r *http.Request) (auth.Identity, bool) {
 	ctx := r.Context()
 	id := auth.Identity{
-		Issuer:  a.sessions.GetString(ctx, "issuer"),
-		Subject: a.sessions.GetString(ctx, "subject"),
-		Role:    a.sessions.GetString(ctx, "role"),
+		Principal: auth.Principal{Issuer: a.sessions.GetString(ctx, "issuer"), Username: a.sessions.GetString(ctx, "username"),
+			Subject: a.sessions.GetString(ctx, "subject")},
+		Role: a.sessions.GetString(ctx, "role"),
 	}
-	return id, a.local.Current(id, a.sessions.GetString(ctx, "revision"))
+	dir := a.directories[id.Issuer]
+	return id, dir != nil && auth.ValidRole(id.Role) && dir.Current(id, a.sessions.GetString(ctx, "revision"))
 }
 
 // Bound password hashing across the entire instance, including requests
@@ -162,11 +185,12 @@ func (a *accessControl) startSession(w http.ResponseWriter, r *http.Request, id 
 		writeError(w, 500, "could not create session")
 		return
 	}
+	a.sessions.Put(ctx, "username", id.Username)
 	a.sessions.Put(ctx, "issuer", id.Issuer)
 	a.sessions.Put(ctx, "subject", id.Subject)
 	a.sessions.Put(ctx, "role", id.Role)
 	a.sessions.Put(ctx, "revision", revision)
-	writeJSON(w, 200, id)
+	a.writeIdentity(w, id)
 }
 
 func (a *accessControl) session(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +198,7 @@ func (a *accessControl) session(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 405, "method not allowed")
 		return
 	}
-	writeJSON(w, 200, r.Context().Value(identityKey{}))
+	a.writeIdentity(w, identity(r))
 }
 
 func (a *accessControl) logout(w http.ResponseWriter, r *http.Request) {
@@ -187,4 +211,37 @@ func (a *accessControl) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func identity(r *http.Request) auth.Identity {
+	return r.Context().Value(identityKey{}).(auth.Identity)
+}
+
+func (a *accessControl) writeIdentity(w http.ResponseWriter, id auth.Identity) {
+	writeJSON(w, 200, struct {
+		auth.Identity
+		auth.Role
+	}{id, a.policy.For(id.Role)})
+}
+
+func (a *accessControl) allowRoute(id auth.Identity, r *http.Request) bool {
+	if a.policyErr != nil {
+		return false
+	}
+	if id.Role == auth.Admin {
+		return true
+	}
+	role := a.policy.For(id.Role)
+	switch path := r.URL.Path; {
+	case path == "/auth/session", path == "/capabilities", strings.HasPrefix(path, "/servers/"):
+		return true
+	case path == "/servers":
+		return r.Method == http.MethodGet || r.Method == http.MethodPost && role.Allows("create") && role.Allows("view.own")
+	case strings.HasPrefix(path, "/mods/modrinth/"):
+		return role.Allows("mods.own") || role.Allows("mods.assigned")
+	case path == "/imports/prism" || strings.HasPrefix(path, "/imports/prism/"):
+		return role.Allows("create") && role.Allows("view.own") && role.Allows("import") && role.Allows("mods.own")
+	default:
+		return false
+	}
 }

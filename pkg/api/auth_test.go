@@ -51,7 +51,7 @@ func loginTestAdmin(t *testing.T, s *Server, path string) *http.Cookie {
 	return cookies[0]
 }
 
-func TestManagementRequiresAdmin(t *testing.T) {
+func TestManagementRequiresSession(t *testing.T) {
 	t.Setenv("MCRUN_DIR", t.TempDir())
 	ui := t.TempDir()
 	writePrismTestFile(t, filepath.Join(ui, "index.html"), "sign in", 0600)
@@ -108,7 +108,7 @@ func TestManagementRequiresAdmin(t *testing.T) {
 	}
 	request("GET", "/api/servers", cookie, "", 401)
 	cookie = loginTestAdmin(t, s, "/auth/login")
-	if err := s.access.local.RemoveAdmin("tester"); err != nil {
+	if err := s.access.local.RemoveAccount("tester"); err != nil {
 		t.Fatal(err)
 	}
 	request("GET", "/api/servers", cookie, "", 401)
@@ -149,7 +149,7 @@ func TestLoginFailuresAndExpiry(t *testing.T) {
 	}
 }
 
-func TestNonAdminSessionRejected(t *testing.T) {
+func TestStaleRoleRejected(t *testing.T) {
 	t.Setenv("MCRUN_DIR", t.TempDir())
 	s := NewServer("127.0.0.1", 0)
 	if err := s.access.local.SetAdmin("tester", testPassword); err != nil {
@@ -168,8 +168,8 @@ func TestNonAdminSessionRejected(t *testing.T) {
 	r.AddCookie(w.Result().Cookies()[0])
 	w = httptest.NewRecorder()
 	s.httpServer.Handler.ServeHTTP(w, r)
-	if w.Code != 403 {
-		t.Fatal("non-admin was not rejected")
+	if w.Code != 401 {
+		t.Fatal("session role mismatch was not rejected")
 	}
 }
 

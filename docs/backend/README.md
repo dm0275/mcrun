@@ -8,7 +8,7 @@ One Go binary provides the CLI and HTTP API. Both use the same world inventory a
 | --- | --- |
 | [cmd/](../../cmd/) | CLI commands and flags |
 | [pkg/api/](../../pkg/api/) | HTTP handlers, sessions, dashboard hosting and uploads |
-| [pkg/auth/](../../pkg/auth/) | Local credentials and account identities |
+| [pkg/auth/](../../pkg/auth/) | Local credentials, account identities and role policy |
 | [pkg/minecraft/](../../pkg/minecraft/) | World inventory, Compose files, ports and server lifecycle |
 | [pkg/mods/](../../pkg/mods/) | Mod metadata and providers |
 
@@ -66,7 +66,7 @@ python3 -c 'import getpass,json; print(json.dumps(dict(username="admin",password
 curl -fsS -b "$cookies" "$API/auth/session"
 ```
 
-Sign out with `curl -b "$cookies" -X POST "$API/auth/logout"`. Missing, revoked and expired sessions return HTTP 401 on management routes. A signed-in user without admin privileges receives 403. Sign-in throttling returns 429. RCON passwords are write-only in the API. Omit `rconPassword` to retain an existing password on update.
+Sign out with `curl -b "$cookies" -X POST "$API/auth/logout"`. Missing, revoked and expired sessions return HTTP 401 on management routes. A signed-in user missing a required permission receives 403. Quota violations return 422. See [roles and limits](../authentication.md#configure-capabilities-and-quotas). Sign-in throttling returns 429. RCON passwords are write-only in the API. Omit `rconPassword` to retain an existing password on update.
 
 The [router](../../pkg/api/server.go) uses the following paths relative to `API`. Replace `{world}` with the world name.
 
@@ -74,12 +74,13 @@ The [router](../../pkg/api/server.go) uses the following paths relative to `API`
 | --- | --- | --- |
 | GET | `/healthz` | Check liveness |
 | POST | `/auth/login` | Send JSON with `username` and `password` and receive a session cookie |
-| GET | `/auth/session` | Read the current issuer, subject and role |
+| GET | `/auth/session` | Read the issuer, subject, username, role, capabilities and quotas |
 | POST | `/auth/logout` | Revoke the current session and clear its cookie |
 | GET | `/capabilities` | Read LAN discovery support and game host |
-| GET | `/servers` | List saved worlds |
+| GET | `/servers` | List visible worlds with effective capabilities for each |
 | POST | `/servers` | Provision and start a world |
 | PATCH | `/servers/{world}` | Update memory, RCON or mods |
+| GET, POST, DELETE | `/servers/{world}/access` | List the owner and members, grant or revoke an assignment. Send `{"username":"lee"}` for writes. |
 | POST | `/servers/{world}/stop` | Stop a world and retain its files |
 | POST | `/servers/{world}/start` | Start from saved Compose configuration |
 | DELETE | `/servers/{world}` | Permanently remove a world and its configuration |

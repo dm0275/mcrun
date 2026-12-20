@@ -8,14 +8,14 @@ MC Run manages **Vanilla, Forge and Fabric** Minecraft Java servers in Docker. U
 
 ## Local admin sign-in
 
-The current source requires a local administrator. From the repository root on the Docker host, build the dashboard and create your account.
+The dashboard and API require local sign-in. From the repository root on the Docker host, build the dashboard and create your account.
 
 ```bash
 make rebuild
 docker compose exec mcrun mcrun admin set admin
 ```
 
-Sign in at [the local dashboard](http://127.0.0.1:8080). For remote access, use HTTPS. See [account setup, recovery and upgrades](docs/authentication.md).
+Sign in at [the local dashboard](http://127.0.0.1:8080). For remote access, use HTTPS. Give creators, operators and players their own accounts. See [roles, quotas and account setup](docs/authentication.md).
 
 ## Deploy a published image
 

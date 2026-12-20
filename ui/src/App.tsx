@@ -1,9 +1,11 @@
 import { FormEvent, KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Modal } from './Modal';
+import { WorldAccess } from './WorldAccess';
 import { PlayerPack } from './PlayerPack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ModManager, ModSelection, initialMods } from './ModManager';
 import {
+  Identity,
   addServerMount,
   createServer,
   deleteServer,
@@ -72,7 +74,18 @@ function togglePrismSelection(previous: Set<string>, item: string, checked: bool
   return selected;
 }
 
-export default function App({ account }: { account: React.ReactNode }) {
+export default function App({ account, identity }: { account: React.ReactNode; identity: Identity }) {
+  const admin = identity.role === 'admin';
+  const allowed = (action: string) => admin || identity.capabilities?.includes(action) === true;
+  const canCreate = allowed('create') && allowed('view.own');
+  const quotas = identity.quotas;
+  const limits = quotas ? [
+    quotas.maxOwned && `${quotas.maxOwned} worlds`,
+    quotas.maxRunning && `${quotas.maxRunning} running`,
+    quotas.maxMemoryMiB && `${quotas.maxMemoryMiB} MiB per world`,
+    quotas.maxTotalMemoryMiB && `${quotas.maxTotalMemoryMiB} MiB combined heap`,
+    quotas.maxStorageMiB && `${quotas.maxStorageMiB} MiB storage`,
+  ].filter(Boolean) : [];
   const [createForm, setCreateForm] = useState<CreateFormState>(initialCreateState);
   const queryClient = useQueryClient();
   const [selectedWorld, setSelectedWorld] = useState('');
@@ -219,14 +232,14 @@ export default function App({ account }: { account: React.ReactNode }) {
     <main className="app-shell">
       <header className="app-header">
         <h1 className="app-title"><span className="grass-block" aria-hidden="true" />mcrun</h1>
-        <button type="button" className="btn-primary" onClick={() => {
+        {canCreate && <button type="button" className="btn-primary" onClick={() => {
           createMutation.reset();
           setShowCreate(true);
-        }}>New server</button>
+        }}>New server</button>}
         {account}
       </header>
 
-      {showCreate && (
+      {canCreate && showCreate && (
         <Modal onClose={closeCreate} ariaLabel="Create new server">
           <div className="modal-header">
             <h2 className="modal-title">New server</h2>
@@ -235,7 +248,8 @@ export default function App({ account }: { account: React.ReactNode }) {
             </button>
           </div>
           <form className="create-form" onSubmit={onSubmitCreate}>
-            <label>
+            {limits.length > 0 && <p className="account-limits"><strong>Account limits</strong> · {limits.join(' · ')}</p>}
+            {allowed('import') && allowed('mods.own') && <label>
               Import Prism Launcher ZIP
               <input
                 type="file"
@@ -250,7 +264,7 @@ export default function App({ account }: { account: React.ReactNode }) {
                 }}
               />
               <small className="helper-text">Include mods in your Prism export. Include saves to start from an existing world.</small>
-            </label>
+            </label>}
             {prismUpload.isPending && <p className="muted" role="status">Uploading and inspecting Prism ZIP…</p>}
             {prismUpload.isError && <p className="error" role="alert">{prismUpload.error.message}</p>}
             {prism && (
@@ -431,7 +445,7 @@ export default function App({ account }: { account: React.ReactNode }) {
               </label>
             )}
 
-            <div className="inline-fields">
+            {allowed('rcon.own') && <div className="inline-fields">
               <label className="checkbox-row">
                 <input
                   type="checkbox"
@@ -463,15 +477,16 @@ export default function App({ account }: { account: React.ReactNode }) {
                   disabled={!createForm.enableRcon}
                 />
               </label>
-            </div>
+            </div>}
 
-            <ModManager
+            {allowed('mods.own') && <ModManager
+              allowUpload={allowed('upload')}
               loader={prism ? 'forge' : createForm.type}
               version={prism?.minecraftVersion || createForm.version}
               selection={createForm.selection}
               onChange={(selection) => setCreateForm((prev) => ({ ...prev, selection }))}
               busy={createMutation.isPending || prismUpload.isPending}
-            />
+            />}
 
             <button type="submit" className="btn-primary" disabled={createMutation.isPending || prismUpload.isPending || incompatibleSelection}>
               {createMutation.isPending ? (
@@ -537,7 +552,9 @@ export default function App({ account }: { account: React.ReactNode }) {
         </aside>
         {server ? (
           <ServerWorkspace
-            key={server.worldName}
+            key={server.worldName + JSON.stringify(server.capabilities)}
+            admin={admin}
+            allowUpload={allowed('upload')}
             server={server}
             gameHost={capabilities?.gameHost ?? window.location.hostname}
             lanDiscoveryAvailable={lanDiscoveryAvailable}
@@ -602,8 +619,9 @@ export default function App({ account }: { account: React.ReactNode }) {
         ) : (
           <section className="workspace-empty">
             <span className="grass-block" aria-hidden="true" />
-            <h2>{serversQuery.isLoading ? 'Loading servers…' : serversQuery.isError ? 'Servers unavailable' : 'No servers yet'}</h2>
-            {serversQuery.isSuccess && <button type="button" className="btn-primary" onClick={() => setShowCreate(true)}>Create a server</button>}
+            <h2>{serversQuery.isLoading ? 'Loading servers…' : serversQuery.isError ? 'Servers unavailable' : canCreate ? 'No servers yet' : 'No assigned servers'}</h2>
+            {serversQuery.isSuccess && !canCreate && <p className="muted">Ask a world owner or administrator for access.</p>}
+            {serversQuery.isSuccess && canCreate && <button type="button" className="btn-primary" onClick={() => setShowCreate(true)}>Create a server</button>}
           </section>
         )}
       </div>
@@ -612,6 +630,8 @@ export default function App({ account }: { account: React.ReactNode }) {
 }
 
 interface ServerWorkspaceProps {
+  admin: boolean;
+  allowUpload: boolean;
   gameHost: string;
   lanDiscoveryAvailable: boolean;
   server: ServerInfo;
@@ -636,7 +656,7 @@ interface ServerWorkspaceProps {
   rconConflict?: ServerInfo;
 }
 
-const workspaceSections = ['Overview', 'Mods', 'Folders', 'Console', 'Logs', 'Settings'] as const;
+const workspaceSections = ['Overview', 'Mods', 'Folders', 'Console', 'Logs', 'Settings', 'Access'] as const;
 
 const editTabs = [
   { id: 'settings', label: 'Server settings' },
@@ -646,7 +666,7 @@ const editTabs = [
 type EditTab = (typeof editTabs)[number]['id'];
 
 function ServerWorkspace({
-  server,
+  server, admin, allowUpload,
   gameHost,
   lanDiscoveryAvailable,
   onStart,
@@ -669,6 +689,12 @@ function ServerWorkspace({
   portConflict,
   rconConflict,
 }: ServerWorkspaceProps) {
+  const can = (action: string) => admin || server.capabilities?.includes(action) === true;
+  const canRestart = can('start') && can('stop');
+  const sections = workspaceSections.filter(name => ({
+    Overview: true, Mods: can('mods'), Folders: can('update'), Console: can('rcon'),
+    Logs: can('logs'), Settings: can('update'), Access: can('access') && !!server.metadata,
+  })[name]);
   const meta: ServerMetadata | undefined = server.metadata;
   const addressHost = gameHost.includes(':') && !gameHost.startsWith('[') ? `[${gameHost}]` : gameHost;
   const gameAddress = server.gamePort ? `${addressHost}:${server.gamePort}` : undefined;
@@ -796,9 +822,9 @@ function ServerWorkspace({
           worldName: server.worldName,
           maxMemory: normalizedMax || undefined,
           minMemory: normalizedMax || undefined,
-          enableRcon: editForm.enableRcon,
-          rconPort: editForm.enableRcon ? editForm.rconPort.trim() || 'auto' : undefined,
-          rconPassword: editForm.enableRcon ? editForm.rconPassword.trim() || undefined : undefined,
+          enableRcon: can('rcon') ? editForm.enableRcon : undefined,
+          rconPort: can('rcon') && editForm.enableRcon ? editForm.rconPort.trim() || 'auto' : undefined,
+          rconPassword: can('rcon') && editForm.enableRcon ? editForm.rconPassword.trim() || undefined : undefined,
         },
         {
           onSuccess: () => {
@@ -837,30 +863,30 @@ function ServerWorkspace({
             <h2>{server.worldName}</h2>
           </div>
           <div className="world-actions">
-            <button type="button" className="btn-primary" onClick={isRunning ? onStop : onStart} disabled={isRunning ? lifecycleBusy : startDisabled}>
+            {can(isRunning ? 'stop' : 'start') && <button type="button" className="btn-primary" onClick={isRunning ? onStop : onStart} disabled={isRunning ? lifecycleBusy : startDisabled}>
               {isRunning ? (stopBusy ? 'Stopping…' : 'Stop server') : (startBusy ? 'Starting…' : 'Start server')}
-            </button>
-            <button type="button" className="btn-secondary" disabled={editBusy || lifecycleBusy} onClick={handleOpenEdit}>
+            </button>}
+            {can('update') && <button type="button" className="btn-secondary" disabled={editBusy || lifecycleBusy} onClick={handleOpenEdit}>
               Edit server config
-            </button>
-            <details className="server-actions-menu">
+            </button>}
+            {(canRestart || can('delete')) && <details className="server-actions-menu">
               <summary aria-label="More server actions">More</summary>
               <div className="server-actions-popover">
-                <button type="button" className="btn-secondary" disabled={startDisabled} onClick={handleRestart}>
+                {canRestart && <button type="button" className="btn-secondary" disabled={startDisabled} onClick={handleRestart}>
                   {restartBusy ? 'Restarting…' : 'Restart server'}
-                </button>
-                <button type="button" className="danger-button" disabled={deleteBusy || lifecycleBusy} onClick={() => setConfirmDeleteOpen(true)}>
+                </button>}
+                {can('delete') && <button type="button" className="danger-button" disabled={deleteBusy || lifecycleBusy} onClick={() => setConfirmDeleteOpen(true)}>
                   Delete server
-                </button>
+                </button>}
               </div>
-            </details>
+            </details>}
           </div>
         </header>
 
         {Boolean(portConflict || rconConflict) && <p role="status" className="workspace-alert">{startTitle}</p>}
         {actionError && <p role="alert" className="workspace-alert">{actionError}</p>}
         {!isEditing && restartError && <p role="alert" className="workspace-alert">{restartError}</p>}
-        {!isEditing && pendingRestart && (
+        {canRestart && !isEditing && pendingRestart && (
           <div className="workspace-alert workspace-restart" role="status">
             <strong>Restart required</strong>
             <button type="button" onClick={() => setPendingRestart(false)}>Later</button>
@@ -869,7 +895,7 @@ function ServerWorkspace({
         )}
 
         <nav className="workspace-tabs" aria-label="Server sections">
-          {workspaceSections.map((name) => (
+          {sections.map((name) => (
             <button type="button" key={name} aria-pressed={section === name} onClick={() => setSection(name)}>{name}</button>
           ))}
         </nav>
@@ -879,8 +905,8 @@ function ServerWorkspace({
             <>
               <dl className="world-facts">
                 <div><dt>Status</dt><dd><ServerStatus status={server.status} /></dd></div>
-                <div><dt>Memory</dt><dd>{meta?.maxMemory || meta?.minMemory || '—'}</dd></div>
-                <div><dt>Compose file</dt><dd>{server.hasCompose ? 'Available' : 'Missing'}</dd></div>
+                {can('update') && <div><dt>Memory</dt><dd>{meta?.maxMemory || meta?.minMemory || '—'}</dd></div>}
+                {can('update') && <div><dt>Compose file</dt><dd>{server.hasCompose ? 'Available' : 'Missing'}</dd></div>}
               </dl>
               <section className="world-connection" aria-labelledby={connectionHeading}>
                 <h3 id={connectionHeading}>Connect to this server</h3>
@@ -888,7 +914,7 @@ function ServerWorkspace({
                   ? <ServerAddress key={gameAddress} address={gameAddress} />
                   : <p>Game port unavailable.</p>}
               </section>
-              {supportsPack && <PlayerPack world={server.worldName} disabled={!!modDraft || editBusy} />}
+              {supportsPack && can('pack') && <PlayerPack canEdit={can('mods')} world={server.worldName} disabled={!!modDraft || editBusy} />}
               {meta?.type === 'forge' && meta.loaderVersion && <p className="muted">Last detected Forge {meta.loaderVersion}.</p>}
               {meta?.prismForgeVersion && meta.prismForgeVersion !== meta.loaderVersion && (
                 <p className="muted">Original import requested Forge {meta.prismForgeVersion}.</p>
@@ -898,6 +924,7 @@ function ServerWorkspace({
           {section === 'Mods' && (meta ? (
             <>
               <ModManager
+                allowUpload={allowUpload}
                 loader={meta.type}
                 version={meta.version}
                 selection={modDraft ?? initialMods(meta)}
@@ -923,7 +950,7 @@ function ServerWorkspace({
               )}
               {modDraft && updateError && <p role="alert" className="error">{updateError}</p>}
               {modsSaved && !pendingRestart && <p role="status" className="info">Mod changes saved.</p>}
-              {supportsPack && <PlayerPack world={server.worldName} disabled={!!modDraft || editBusy} />}
+              {supportsPack && can('pack') && <PlayerPack canEdit={can('mods')} world={server.worldName} disabled={!!modDraft || editBusy} />}
             </>
           ) : <p className="muted">Server metadata is required to manage mods.</p>)}
           {section === 'Folders' && (
@@ -938,6 +965,7 @@ function ServerWorkspace({
           {section === 'Logs' && (
             lifecycleBusy ? <p role="status">Waiting for the server…</p> : <ServerLogs server={server} />
           )}
+          {section === 'Access' && <WorldAccess world={server.worldName} />}
           {section === 'Settings' && (
             <>
               <dl className="world-facts">
@@ -1018,7 +1046,7 @@ function ServerWorkspace({
                     placeholder="3G"
                   />
                 </label>
-                <div className="mod-list-card">
+                {can('rcon') && <div className="mod-list-card">
                   <div className="mod-list-header">
                     <div>
                       <p className="mod-list-title">RCON</p>
@@ -1059,7 +1087,7 @@ function ServerWorkspace({
                       />
                     </label>
                   </div>
-                </div>
+                </div>}
               </section>
               <section
                 className="server-edit-folders"
@@ -1128,7 +1156,7 @@ function ServerWorkspace({
                   Cancel
                 </button>
               </div>
-              {pendingRestart && (
+              {canRestart && pendingRestart && (
                 <div className="editor-restart" role="status">
                   <strong>{restartBusy ? 'Restarting…' : 'Restart required'}</strong>
                   <div className="editor-restart-actions">
