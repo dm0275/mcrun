@@ -235,3 +235,15 @@ go tool cover -func=build/go-coverage.out
 ```
 
 On pull requests and pushes to `main`, [All checks passed](../../.github/workflows/main.yml) requires the Gradle build, Go validation, [frontend tests](../../ui/README.md#build-and-test) and security job. CI reports Go statement coverage without a minimum threshold. The frontend job runs the browser integration test against the Go handler.
+
+## Merge requirements for main
+
+The [Protect main ruleset](https://github.com/dm0275/mcrun/rules/29634632) requires an up-to-date branch, resolved review conversations and **All checks passed**. GitHub separately requires [CodeQL results](../../.github/workflows/codeql.yml). Pending scans and new medium, high or critical security alerts block merging, including auto-merge. Docker release jobs run after a version bump reaches `main`.
+
+GitHub enforces the live ruleset. The [checked-in snapshot](../../.github/rulesets/protect-main.json) records its configuration for review. Editing the file alone does not update GitHub. After a ruleset change, compare the live settings with the snapshot from the repository root. A match prints `true`.
+
+```bash
+gh api repos/dm0275/mcrun/rulesets/29634632 |
+  jq -e --slurpfile expected .github/rulesets/protect-main.json \
+    '{name,target,enforcement,bypass_actors,conditions,rules} == $expected[0]'
+```
