@@ -18,6 +18,14 @@ func openFileTree(dir string) (*fileTree, error) {
 func (t *fileTree) Close() error { return nil }
 func (t *fileTree) Name() string { return t.dir }
 
+func (t *fileTree) OpenRoot(name string) (*fileTree, error) {
+	path := filepath.Join(t.dir, name)
+	if err := validateDataPaths(t.dir, path); err != nil {
+		return nil, err
+	}
+	return openFileTree(path)
+}
+
 func (t *fileTree) Lstat(name string) (os.FileInfo, error) {
 	path := filepath.Join(t.dir, name)
 	if err := validateDataPaths(t.dir, path); err != nil {

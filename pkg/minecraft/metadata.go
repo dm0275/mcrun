@@ -83,17 +83,22 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 }
 
 func saveMetadata(root string, meta *ServerMetadata) error {
+	dir, err := openFileTree(root)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
 	meta.UpdatedAt = time.Now().UTC()
-	return writeMetadata(root, meta)
+	return writeMetadata(dir, meta)
 }
 
-func writeMetadata(root string, meta *ServerMetadata) error {
+func writeMetadata(dir serverFileDir, meta *ServerMetadata) error {
 	data, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return err
 	}
 
-	return writeServerFile(root, metadataFileName, data)
+	return replaceServerFile(dir, metadataFileName, data)
 }
 
 // LoadServerMetadata loads metadata for the given world directory.
