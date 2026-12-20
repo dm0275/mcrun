@@ -289,7 +289,7 @@ export default function App() {
                     >
                       <option value="">Generate a new world</option>
                       {prism.worlds.map((world) => (
-                        <option key={world} value={world}>{world}</option>
+                        <option key={world} value={world}>Import saved world — {world}</option>
                       ))}
                     </select>
                   </label>

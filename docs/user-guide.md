@@ -48,7 +48,7 @@ Use **Disable** to keep a managed JAR outside the active `mods/` folder and **En
 ## Import a Prism Launcher instance
 
 1. In **New server**, select **Import Prism Launcher ZIP**. Choose a native Prism export that includes `mods/`. To continue a single-player world, also include its folder under `saves/`.
-2. If the export contains saves, use **Starting world** to choose one save by folder name or leave **Generate a new world** selected. MC Run lists folders with a nonempty `saves/<folder>/level.dat` under `minecraft/` or `.minecraft/`.
+2. If the export contains saves, open **Starting world** and choose **Import saved world — <folder name>** or leave **Generate a new world** selected. MC Run lists folders with a nonempty `saves/<folder>/level.dat` under `minecraft/` or `.minecraft/`.
 3. Review the bundled JARs and deselect client-only mods. Keep the mods your save needs.
 4. Under **Folders to mount**, review the directories directly under `minecraft/` or `.minecraft/`. The preview selects `config/`, `defaultconfigs/` and `kubejs/` when present. Each selected folder is copied and mounted at its original path.
 5. Enter a unique **World name** for the server and select **Create server**. MC Run copies only the selected save into the server's `world/` directory before startup. The save keeps its seed.
