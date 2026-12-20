@@ -33,16 +33,10 @@ type auditResponse struct {
 
 func (w *auditResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func (w *auditResponse) WriteHeader(code int) {
-	if w.event.Status == 0 {
+	if w.event.Status == 0 && code >= 200 {
 		w.event.Status = code
 	}
 	w.ResponseWriter.WriteHeader(code)
-}
-func (w *auditResponse) Write(data []byte) (int, error) {
-	if w.event.Status == 0 {
-		w.WriteHeader(http.StatusOK)
-	}
-	return w.ResponseWriter.Write(data)
 }
 
 func auditAction(path string) string {
@@ -68,6 +62,11 @@ func (s *Server) auditRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		event := &auditEvent{Method: r.Method, Action: auditAction(r.URL.Path)}
 		next.ServeHTTP(&auditResponse{w, event}, r.WithContext(context.WithValue(r.Context(), auditKey{}, event)))
+		// A body without an explicit final header implies 200. Leave response
+		// bodies (including ZIP downloads) entirely to the underlying writer.
+		if event.Status == 0 {
+			event.Status = http.StatusOK
+		}
 		if r.Method != http.MethodGet || event.Status >= 400 {
 			data, _ := json.Marshal(event)
 			s.logger.Printf("audit %s", data)

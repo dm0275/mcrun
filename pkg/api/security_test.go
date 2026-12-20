@@ -221,3 +221,20 @@ func TestLegacyRconCannotAuthenticate(t *testing.T) {
 		t.Fatalf("legacy secret accepted: %d", rec.Code)
 	}
 }
+
+func TestAuditLeavesResponseBodyToHTTP(t *testing.T) {
+	t.Setenv("MCRUN_DIR", t.TempDir())
+	s := NewServer("127.0.0.1", 0)
+	var log bytes.Buffer
+	s.logger.SetOutput(&log)
+	handler := s.auditRequests(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte("private console output"))
+	}))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest("POST", "/servers/sample/rcon", nil))
+	if rec.Code != 200 || rec.Body.String() != "private console output" || rec.Header().Get("Content-Type") != "text/plain" ||
+		!strings.Contains(log.String(), `"status":200`) || strings.Contains(log.String(), "private console output") {
+		t.Fatal("audit changed the response or logged its body")
+	}
+}
