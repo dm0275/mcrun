@@ -195,6 +195,8 @@ Download a [player pack](../user-guide.md#share-a-prism-player-pack) for a serve
 curl -f "$API/servers/my-forge-world/prism-pack" -o my-forge-world-prism.zip
 ```
 
+The upload preview includes `imageForgeVersion` when the local image can be inspected. Server metadata keeps the imported `prismForgeVersion` separate from `loaderVersion`, the last Forge build detected in the server container. Detection leaves the settings revision unchanged. Downloads prefer the container, then the saved build, then the local image if the container and saved build are unavailable. An incompatible container or an unresolved build returns HTTP 422. MC Run never substitutes the requested client build.
+
 Read `prism-pack/mods` and send its `updatedAt` as `expectedUpdatedAt` with the complete `excludedMods` array of active filenames. An empty array includes all active JARs. An outdated revision returns 409. The settings persist by filename across downloads and server restarts.
 
 The editor flags Modrinth `client_side=unsupported` as `serverOnly` when recorded at installation. It sets `clientOptional` if every mod in a JAR declares [Forge's IGNORE_SERVER_VERSION display test](https://docs.minecraftforge.net/en/1.20.1/concepts/sides/#writing-one-sided-mods). This is a compatibility hint. No JARs are executed to classify them.

@@ -42,7 +42,7 @@ test('submits the Forge world and shows the creation result', async ({ page }) =
 test('Prism uses only the selected save and keeps the server name independent', async ({ page }) => {
   await openDashboard(page, 201, { worldName: 'worldwar', status: 'starting' });
   await page.route('**/api/imports/prism', (route) => route.fulfill({ status: 201, json: {
-    id: 'pack', minecraftVersion: '1.20.1', forgeVersion: '47.3.6',
+    id: 'pack', minecraftVersion: '1.20.1', forgeVersion: '47.4.10', imageForgeVersion: '47.4.29',
     worlds: ['Creative', 'New World'], mods: ['core.jar'], mountDirs: [],
   } }));
   const dialog = await fillCreateForm(page);
@@ -52,6 +52,7 @@ test('Prism uses only the selected save and keeps the server name independent', 
     name: 'pack.zip', mimeType: 'application/zip', buffer: Buffer.from('pack'),
   });
   const picker = dialog.getByRole('combobox', { name: 'Starting world' });
+  await expect(dialog.getByText(/server image uses Forge 47\.4\.29/)).toBeVisible();
   await expect(picker.getByRole('option')).toHaveText([
     'Generate a new world', 'Import saved world — Creative', 'Import saved world — New World',
   ]);
@@ -86,6 +87,7 @@ test('removing a Prism ZIP clears the selection before importing a pack without 
   });
   const zip = (id: string) => ({ name: id + '.zip', mimeType: 'application/zip', buffer: Buffer.from(id) });
   await upload.setInputFiles(zip('first'));
+  await expect(dialog.getByText(/Couldn’t verify the local image/)).toBeVisible();
   await picker.selectOption('Home');
   await dialog.getByRole('button', { name: 'Remove ZIP' }).click();
   await upload.setInputFiles(zip('second'));

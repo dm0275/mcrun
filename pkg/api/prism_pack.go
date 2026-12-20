@@ -103,7 +103,8 @@ func (s *Server) handlePrismPack(w http.ResponseWriter, r *http.Request, world s
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, minecraft.ErrPackChanged):
 		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, minecraft.ErrUnsupportedPack), errors.Is(err, minecraft.ErrPackPort), errors.Is(err, minecraft.ErrPackTooLarge):
+	case errors.Is(err, minecraft.ErrUnsupportedPack), errors.Is(err, minecraft.ErrPackPort),
+		errors.Is(err, minecraft.ErrPackLoader), errors.Is(err, minecraft.ErrPackTooLarge):
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 	case err != nil:
 		s.logger.Printf("Prism player pack for %s: %v", world, err)

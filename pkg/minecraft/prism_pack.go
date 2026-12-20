@@ -24,6 +24,7 @@ import (
 var (
 	ErrUnsupportedPack = errors.New("Prism downloads require a Forge 1.20.1 server")
 	ErrPackPort        = errors.New("the server has no published game port")
+	ErrPackLoader      = errors.New("could not detect the server's Forge version. Check Docker and start the server, then download the pack again")
 	ErrPackChanged     = errors.New("the server changed; reopen the player pack settings")
 	ErrPackSelection   = errors.New("choose only active mods from this server")
 	ErrPackTooLarge    = errors.New("player pack exceeds the archive size or entry limit")
@@ -59,7 +60,7 @@ func LoadPrismPack(world string, inspect bool) (*PrismPack, error) {
 	if err != nil {
 		return nil, err
 	}
-	if meta.WorldName != world || meta.Type != "forge" || meta.Version != "forge-"+PrismMinecraftVersion {
+	if meta.WorldName != world || !meta.supportsPrismPack() {
 		return nil, ErrUnsupportedPack
 	}
 	root := filepath.Join(home, world)
@@ -263,6 +264,10 @@ func prismServerList(world, address string) []byte {
 // WriteZIP generates a new instance from a small allowlist. Never copy an
 // uploaded instance.cfg, servers.dat, world, or server configuration.
 func (p *PrismPack) WriteZIP(ctx context.Context, out io.Writer, host string) error {
+	forge := p.forgeVersion(ctx)
+	if forge == "" {
+		return ErrPackLoader
+	}
 	tree, err := openFileTree(p.root)
 	if err != nil {
 		return err
@@ -274,7 +279,7 @@ func (p *PrismPack) WriteZIP(ctx context.Context, out io.Writer, host string) er
 		{"uid":"org.lwjgl3","version":"3.3.1","dependencyOnly":true},
 		{"uid":"net.minecraft","version":%q,"important":true},
 		{"uid":"net.minecraftforge","version":%q}
-	]}`, PrismMinecraftVersion, PrismImageForgeVersion)
+	]}`, PrismMinecraftVersion, forge)
 	files := []struct {
 		name string
 		data []byte

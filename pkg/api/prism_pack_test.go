@@ -23,6 +23,25 @@ func packServer(t *testing.T) (*Server, *minecraft.MinecraftConfig) {
 	t.Setenv("MCRUN_DIR", t.TempDir())
 	t.Setenv("MCRUN_GAME_HOST", "")
 	t.Setenv("TMPDIR", t.TempDir())
+	bin := t.TempDir()
+	writePrismTestFile(t, filepath.Join(bin, "docker"), `#!/bin/sh
+case "$1:$3:$6" in
+  inspect:container:alpine-minecraft) version="$TEST_CONTAINER_FORGE" ;;
+  inspect:image:dm0275/minecraft-server:forge-1.20.1) version="$TEST_IMAGE_FORGE" ;;
+  compose:*)
+    if [ "$4" = config ]; then
+      echo '{"services":{"alpine":{"container_name":"alpine-minecraft","image":"dm0275/minecraft-server:forge-1.20.1"}}}'
+    fi
+    exit 0 ;;
+  *) exit 1 ;;
+esac
+[ -n "$version" ] || exit 1
+printf 'MC_SERVER_TYPE=forge\nMC_VERSION=%s\nFORGE_VERSION=%s\n' "$TEST_MC_VERSION" "$version"
+`, 0755)
+	t.Setenv("PATH", bin)
+	t.Setenv("TEST_MC_VERSION", "1.20.1")
+	t.Setenv("TEST_CONTAINER_FORGE", "47.4.29")
+	t.Setenv("TEST_IMAGE_FORGE", "47.4.28")
 	cfg := minecraft.NewMinecraftForgeConfig()
 	cfg.WorldName = "alpine"
 	cfg.Port = "25578"
@@ -80,7 +99,7 @@ func downloadPack(t *testing.T, server *Server) map[string]string {
 
 func TestPrismPackDownload(t *testing.T) {
 	server, cfg := packServer(t)
-	cfg.PrismForgeVersion = "47.4.28"
+	cfg.PrismForgeVersion = "47.4.10"
 	cfg.ImportedMods = []string{"active.jar", "disabled.jar"}
 	if err := minecraft.SaveServerMetadata(cfg); err != nil {
 		t.Fatal(err)
@@ -106,15 +125,86 @@ func TestPrismPackDownload(t *testing.T) {
 	}
 	roundtrip := makePrismTestZIP(t, files)
 	pack, err := minecraft.ReadPrismArchive(bytes.NewReader(roundtrip), int64(len(roundtrip)))
-	if err != nil || pack.MinecraftVersion != "1.20.1" || pack.ForgeVersion != "47.3.6" || !slices.Equal(pack.Mods, []string{"active.jar"}) {
+	if err != nil || pack.MinecraftVersion != "1.20.1" || pack.ForgeVersion != "47.4.29" || !slices.Equal(pack.Mods, []string{"active.jar"}) {
 		t.Fatalf("round trip: %+v %v", pack, err)
 	}
 	t.Setenv("MCRUN_GAME_HOST", "2001:db8::20")
 	writePrismTestFile(t, filepath.Join(cfg.ModsDir, "manual.JAR"), "added", 0644)
 	next := downloadPack(t, server)
-	if next["minecraft/mods/manual.JAR"] != "added" || !strings.Contains(next["minecraft/servers.dat"], "[2001:db8::20]:25578") {
+	if len(next) != 5 || next["minecraft/mods/manual.JAR"] != "added" || !strings.Contains(next["minecraft/servers.dat"], "[2001:db8::20]:25578") {
 		t.Fatalf("stale pack: %q", next)
 	}
+}
+
+func TestPrismPackLoaderLifecycle(t *testing.T) {
+	server, cfg := packServer(t)
+	checkBuild := func(want string) {
+		t.Helper()
+		manifest := downloadPack(t, server)["mmc-pack.json"]
+		if !strings.Contains(manifest, `"uid":"net.minecraftforge","version":"`+want+`"`) {
+			t.Fatalf("want Forge %s, got %s", want, manifest)
+		}
+	}
+
+	// Existing servers may have no saved loader version after upgrading.
+	t.Setenv("TEST_CONTAINER_FORGE", "")
+	checkBuild("47.4.28")
+	t.Setenv("TEST_CONTAINER_FORGE", "47.4.29")
+	checkBuild("47.4.29")
+	cfg.MaxMemory = "5G"
+	if err := minecraft.SaveServerMetadata(cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_CONTAINER_FORGE", "")
+	checkBuild("47.4.29")
+
+	// A rolling tag can pick up a new build on the next start.
+	t.Setenv("TEST_CONTAINER_FORGE", "47.4.30")
+	if err := minecraft.StartServerFromCompose(cfg.WorldName); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_CONTAINER_FORGE", "")
+	t.Setenv("TEST_IMAGE_FORGE", "")
+	checkBuild("47.4.30")
+
+	cfg.Version = "forge-1.20.4"
+	if err := minecraft.SaveServerMetadata(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if meta, err := minecraft.LoadWorldMetadata(cfg.WorldName); err != nil || meta.LoaderVersion != "" {
+		t.Fatal("loader cache survived an image change", err)
+	}
+}
+
+func TestPrismPackUnknownLoader(t *testing.T) {
+	server, cfg := packServer(t)
+	cfg.PrismForgeVersion = "47.4.10"
+	if err := minecraft.SaveServerMetadata(cfg); err != nil {
+		t.Fatal(err)
+	}
+	checkUnknown := func() {
+		t.Helper()
+		res := prismTestRequest(server, http.MethodGet, packURL, "", nil)
+		if res.Code != http.StatusUnprocessableEntity || !strings.Contains(res.Body.String(), "Forge version") {
+			t.Fatalf("expected loader error, got %d %.200s", res.Code, res.Body)
+		}
+	}
+
+	t.Setenv("TEST_CONTAINER_FORGE", "")
+	t.Setenv("TEST_IMAGE_FORGE", "")
+	checkUnknown()
+	if err := minecraft.StartServer(cfg); err != nil {
+		t.Fatal("missing loader should not prevent startup", err)
+	}
+	// Conflicting Docker metadata must never silently reuse a different build.
+	t.Setenv("TEST_CONTAINER_FORGE", "47.4.29")
+	downloadPack(t, server)
+	t.Setenv("TEST_IMAGE_FORGE", "47.4.28")
+	t.Setenv("TEST_MC_VERSION", "1.20.4")
+	checkUnknown()
+	t.Setenv("TEST_MC_VERSION", "1.20.1")
+	t.Setenv("TEST_CONTAINER_FORGE", "invalid")
+	checkUnknown()
 }
 
 func TestPrismPackSelection(t *testing.T) {

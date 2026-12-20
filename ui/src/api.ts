@@ -115,6 +115,7 @@ export interface ServerMetadata {
   importedMods?: string[];
   disabledPrismMods?: string[];
   prismForgeVersion?: string;
+  loaderVersion?: string;
   enableRcon?: boolean;
   rconPort?: string;
   rconPassword?: string;

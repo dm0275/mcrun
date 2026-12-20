@@ -26,11 +26,13 @@ With [LAN discovery](docker-architecture.md#lan-discovery-on-linux) enabled, tog
 For a Forge 1.20.1 server, open **Overview** or **Mods**. This works with existing servers even if they were created without a Prism import.
 
 1. Check the game address in **Overview**. Set `MCRUN_GAME_HOST` to a hostname players can reach if you use a proxy or manage the server from localhost.
-2. Open **Choose pack mods**. Uncheck any JARs players should skip, then select **Save pack settings**. This affects future downloads only. The server keeps running with its own mods.
+2. Optionally, open **Choose pack mods**. Uncheck any JARs players should skip, then select **Save pack settings**. This affects future downloads only. The server keeps running with its own mods.
 3. Select **Download Prism pack**. Share the ZIP with players and keep access to the management dashboard restricted to administrators.
 4. In Prism Launcher, choose **Add Instance → Import**, select the ZIP and launch the instance. In Minecraft, open **Multiplayer** and select the saved server. LAN discovery can stay off.
 
-Each download includes the server address, Minecraft 1.20.1 and Forge 47.3.6 version settings, and selected active JARs, including manually installed files. MC Run reads regular JAR files directly under `mods/` and skips symbolic links and hard links. It leaves out saves, server configuration, credentials and disabled mods. After changing server mods, review the list again and share a fresh ZIP. Existing player instances do not update automatically.
+MC Run checks the server container for its Forge build when the server starts and when you download a pack. **Overview** shows the last detected build. If the container is gone, MC Run uses the last detected build or, for a server with no saved build, checks the local Docker image. If detection fails, check Docker, start the server and try the download again.
+
+Each download includes the server address, Minecraft 1.20.1, the detected Forge build and selected active JARs, including manually installed files. MC Run reads regular JAR files directly under `mods/` and skips symbolic links and hard links. It leaves out saves, server configuration, credentials and disabled mods. After changing Forge or server mods, review the list again and share a fresh ZIP. Existing player instances do not update automatically.
 
 **Exclude suggested mods** unchecks mods that may be unnecessary on the client. MC Run defaults newly installed Modrinth projects marked as unsupported on clients to unchecked. A Forge compatibility hint alone leaves the mod checked for review. Detection is incomplete. Check dependencies, any required client files and redistribution permissions before sharing.
 
@@ -66,7 +68,7 @@ Use **Disable** to keep a managed JAR outside the active `mods/` folder and **En
 4. Under **Folders to mount**, review the directories directly under `minecraft/` or `.minecraft/`. The preview selects `config/`, `defaultconfigs/` and `kubejs/` when present. Each selected folder is copied and mounted at its original path.
 5. Enter a unique **World name** for the server and select **Create server**. MC Run copies only the selected save into the server's `world/` directory before startup. The save keeps its seed.
 
-Prism imports use **Minecraft 1.20.1 with Forge**. The default image uses Forge 47.3.6. The preview warns if the instance requests a different Forge build. To change bundled mods later, use **Disable** or **Enable** in **Mods**, save and restart.
+Prism imports use **Minecraft 1.20.1 with Forge**. The preview compares the instance’s requested Forge build with the local Docker image and warns if they differ. If the image is unavailable, you can still import the ZIP. MC Run checks the container after startup. To change bundled mods later, use **Disable** or **Enable** in **Mods**, save and restart.
 
 ## Add a server folder
 
