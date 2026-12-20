@@ -76,12 +76,14 @@ export default function App() {
   const queryClient = useQueryClient();
   const [selectedWorld, setSelectedWorld] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  const [prismWorld, setPrismWorld] = useState('');
   const [prismMods, setPrismMods] = useState<Set<string>>(new Set());
   const [prismMountDirs, setPrismMountDirs] = useState<Set<string>>(new Set());
   const [folderFilter, setFolderFilter] = useState('');
   const prismUpload = useMutation({
     mutationFn: uploadPrismZip,
     onSuccess: (preview, file) => {
+      setPrismWorld('');
       setPrismMods(new Set(preview.mods));
       setPrismMountDirs(new Set(preview.defaultMountDirs ?? []));
       setFolderFilter('');
@@ -113,10 +115,11 @@ export default function App() {
         maxMemory: createForm.maxMemory.trim() || undefined,
         minMemory: createForm.maxMemory.trim() || undefined,
         port: createForm.port.trim() || undefined,
-        seed: createForm.seed.trim() || undefined,
+        seed: prismWorld ? undefined : createForm.seed.trim() || undefined,
         mods: createForm.selection.mods,
         files: createForm.selection.files,
         prismImportId: prism?.id,
+        prismWorld: prismWorld || undefined,
         prismMods: prism ? Array.from(prismMods) : undefined,
         prismMountDirs: prism ? Array.from(prismMountDirs) : undefined,
         showInLanGames: lanDiscoveryAvailable ? createForm.showInLanGames : undefined,
@@ -200,6 +203,7 @@ export default function App() {
         setShowCreate(false);
         setCreateForm(initialCreateState);
         prismUpload.reset();
+        setPrismWorld('');
         setPrismMods(new Set());
         setPrismMountDirs(new Set());
       },
@@ -243,7 +247,7 @@ export default function App() {
                   }
                 }}
               />
-              <small className="helper-text">Choose a native Prism export with its mods folder included.</small>
+              <small className="helper-text">Include mods in your Prism export. Include saves to start from an existing world.</small>
             </label>
             {prismUpload.isPending && <p className="muted" role="status">Uploading and inspecting Prism ZIP…</p>}
             {prismUpload.isError && <p className="error" role="alert">{prismUpload.error.message}</p>}
@@ -261,6 +265,7 @@ export default function App() {
                     onClick={() => {
                       void discardPrismImport(prism.id).catch(() => {});
                       prismUpload.reset();
+                      setPrismWorld('');
                       setPrismMods(new Set());
                       setPrismMountDirs(new Set());
                       createMutation.reset();
@@ -273,6 +278,21 @@ export default function App() {
                   <p className="info" role="status">
                     The server image uses Forge {prism.imageForgeVersion}. Mods that require Forge {prism.forgeVersion} may fail to load.
                   </p>
+                )}
+                {prism.worlds?.length > 0 && (
+                  <label>
+                    Starting world
+                    <select
+                      value={prismWorld}
+                      disabled={createMutation.isPending}
+                      onChange={(event) => setPrismWorld(event.target.value)}
+                    >
+                      <option value="">Generate a new world</option>
+                      {prism.worlds.map((world) => (
+                        <option key={world} value={world}>{world}</option>
+                      ))}
+                    </select>
+                  </label>
                 )}
                 <p className="muted">Deselect any mods that are only needed on the Minecraft client.</p>
                 <div className="mod-list prism-checklist" role="group" aria-label="Bundled mods">
@@ -371,15 +391,17 @@ export default function App() {
               />
             </label>
 
-            <label>
-              Seed (optional)
-              <input
-                type="text"
-                value={createForm.seed}
-                onChange={(e) => setCreateForm({ ...createForm, seed: e.target.value })}
-                placeholder="Leave blank for random"
-              />
-            </label>
+            {!prismWorld && (
+              <label>
+                Seed (optional)
+                <input
+                  type="text"
+                  value={createForm.seed}
+                  onChange={(e) => setCreateForm({ ...createForm, seed: e.target.value })}
+                  placeholder="Leave blank for random"
+                />
+              </label>
+            )}
 
             <label>
               Game port

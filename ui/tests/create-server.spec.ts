@@ -39,6 +39,64 @@ test('submits the Forge world and shows the creation result', async ({ page }) =
   await expect(dialog).toBeHidden();
 });
 
+test('Prism uses only the selected save and keeps the server name independent', async ({ page }) => {
+  await openDashboard(page, 201, { worldName: 'worldwar', status: 'starting' });
+  await page.route('**/api/imports/prism', (route) => route.fulfill({ status: 201, json: {
+    id: 'pack', minecraftVersion: '1.20.1', forgeVersion: '47.3.6',
+    worlds: ['Creative', 'My base'], mods: ['core.jar'], mountDirs: [],
+  } }));
+  const dialog = await fillCreateForm(page);
+  const seed = dialog.getByLabel('Seed (optional)');
+  await seed.fill('123');
+  await dialog.getByLabel('Import Prism Launcher ZIP').setInputFiles({
+    name: 'pack.zip', mimeType: 'application/zip', buffer: Buffer.from('pack'),
+  });
+  const picker = dialog.getByRole('combobox', { name: 'Starting world' });
+  await expect(picker).toHaveValue('');
+  await picker.selectOption('Creative');
+  await expect(seed).toBeHidden();
+  await picker.selectOption('');
+  await expect(seed).toHaveValue('123');
+  await picker.selectOption('My base');
+  const [request] = await Promise.all([
+    page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/servers')),
+    dialog.getByRole('button', { name: 'Create server' }).click(),
+  ]);
+  expect(request.postDataJSON()).toMatchObject({
+    worldName: 'worldwar', prismImportId: 'pack', prismWorld: 'My base', prismMods: ['core.jar'],
+  });
+  expect(request.postDataJSON()).not.toHaveProperty('seed');
+});
+
+test('removing a Prism ZIP clears the selection before importing a pack without saves', async ({ page }) => {
+  await openDashboard(page, 201, { worldName: 'worldwar', status: 'starting' });
+  const dialog = await fillCreateForm(page);
+  const upload = dialog.getByLabel('Import Prism Launcher ZIP');
+  const picker = dialog.getByRole('combobox', { name: 'Starting world' });
+  await page.route('**/api/imports/prism/*', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/imports/prism', (route) => {
+    const id = route.request().postData();
+    return route.fulfill({ status: 201, json: {
+      id, minecraftVersion: '1.20.1', forgeVersion: '47.3.6',
+      worlds: id === 'first' ? ['Home'] : [], mods: ['core.jar'], mountDirs: [],
+    } });
+  });
+  const zip = (id: string) => ({ name: id + '.zip', mimeType: 'application/zip', buffer: Buffer.from(id) });
+  await upload.setInputFiles(zip('first'));
+  await picker.selectOption('Home');
+  await dialog.getByRole('button', { name: 'Remove ZIP' }).click();
+  await upload.setInputFiles(zip('second'));
+  await expect(dialog.getByRole('button', { name: 'Remove ZIP' })).toBeVisible();
+  await expect(picker).toHaveCount(0);
+  await dialog.getByLabel('Seed (optional)').fill('123');
+  const [request] = await Promise.all([
+    page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/servers')),
+    dialog.getByRole('button', { name: 'Create server' }).click(),
+  ]);
+  expect(request.postDataJSON()).toMatchObject({ prismImportId: 'second', seed: '123' });
+  expect(request.postDataJSON()).not.toHaveProperty('prismWorld');
+});
+
 test('shows a server creation error in the open form', async ({ page }) => {
   await openDashboard(page, 409, { error: 'Game port is already in use' });
 

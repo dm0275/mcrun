@@ -216,6 +216,87 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	}
 }
 
+func TestPrismImportSelectsOneWorld(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("MCRUN_DIR", home)
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("MCRUN_PRISM_MAX_UPLOAD_MIB", "")
+	bin := t.TempDir()
+	writePrismTestFile(t, filepath.Join(bin, "docker"), `#!/bin/sh
+case "$1" in
+  inspect) exit 1 ;;
+  compose) test -f "$MCRUN_DIR/new-server/world/level.dat" ;;
+esac
+`, 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	server := NewServer("127.0.0.1", 0)
+	archive := makePrismTestZIP(t, map[string]string{
+		"mmc-pack.json":                                   prismTestProfile("47.3.6"),
+		".minecraft/mods/a.jar":                           "mod",
+		".minecraft/saves/My base/level.dat":              "selected",
+		".minecraft/saves/My base/session.lock":           "old lock",
+		".minecraft/saves/My base/region/r.0.0.mca":       "terrain",
+		".minecraft/saves/My base/DIM-1/region/r.1.0.mca": "nether",
+		".minecraft/saves/My base/playerdata/user.dat":    "player",
+		".minecraft/saves/My base copy/level.dat":         "other world",
+		".minecraft/saves/My base copy/data/other.dat":    "other data",
+		".minecraft/saves/incomplete/level.dat_old":       "backup",
+		".minecraft/saves/incomplete/nested/level.dat":    "nested",
+		".minecraft/saves/empty/level.dat":                "",
+	})
+	preview := prismTestRequest(server, http.MethodPost, "/imports/prism", "application/zip", archive)
+	var pack struct {
+		ID        string
+		Worlds    []string
+		MountDirs []string
+	}
+	if preview.Code != http.StatusCreated || json.Unmarshal(preview.Body.Bytes(), &pack) != nil ||
+		strings.Join(pack.Worlds, ",") != "My base,My base copy" || len(pack.MountDirs) != 0 {
+		t.Fatalf("unexpected preview: %d %s", preview.Code, preview.Body)
+	}
+	create := func(id string, world any) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{
+			"worldName": "new-server", "prismImportId": id, "prismWorld": world, "seed": "123",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return prismTestRequest(server, http.MethodPost, "/servers", "application/json", body)
+	}
+	if result := create("", "My base"); result.Code != http.StatusBadRequest {
+		t.Fatalf("accepted world without import: %d %s", result.Code, result.Body)
+	}
+	for _, invalid := range []any{"missing", "incomplete", "incomplete/nested", "../mods", []string{"My base", "My base copy"}} {
+		if result := create(pack.ID, invalid); result.Code != http.StatusBadRequest {
+			t.Fatalf("selection %v: %d %s", invalid, result.Code, result.Body)
+		}
+	}
+	if result := create(pack.ID, "My base"); result.Code != http.StatusCreated || !strings.Contains(result.Body.String(), "starting") {
+		t.Fatalf("create: %d %s", result.Code, result.Body)
+	}
+	root := filepath.Join(home, "new-server")
+	for name, want := range map[string]string{
+		"world/level.dat":              "selected",
+		"world/region/r.0.0.mca":       "terrain",
+		"world/DIM-1/region/r.1.0.mca": "nether",
+		"world/playerdata/user.dat":    "player",
+		"mods/a.jar":                   "mod",
+	} {
+		if got, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(got) != want {
+			t.Errorf("%s: got %q, err %v", name, got, err)
+		}
+	}
+	for _, name := range []string{"saves", "world/My base", "world/data/other.dat", "world/session.lock"} {
+		if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
+			t.Errorf("unexpected file %s: %v", name, err)
+		}
+	}
+	if compose, err := os.ReadFile(filepath.Join(home, "docker-compose-new-server.yaml")); err != nil || strings.Contains(string(compose), "LEVEL_SEED") {
+		t.Errorf("expected imported world without seed override: %s (%v)", compose, err)
+	}
+}
+
 func TestPrismUploadLimit(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	server := NewServer("127.0.0.1", 0)

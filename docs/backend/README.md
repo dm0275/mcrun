@@ -182,6 +182,7 @@ Restart the world to apply saved settings.
 - `POST /servers` and `PATCH /servers/{world}` accept JSON or a multipart form with a JSON `config` field and repeated `files` fields for local JARs. Browser uploads send `X-Mcrun-Upload: 1`.
 - On PATCH, omit `mods` to keep the managed selection and append uploads. If supplied, `mods` is the full desired managed list before new uploads. Bundled Prism toggles use `disabledPrismMods` separately.
 - For Prism, send a ZIP to `POST /imports/prism`. Use the preview ID as `prismImportId` in `POST /servers` with the selected `prismMods` and `prismMountDirs`. See [supported versions and limits](../user-guide.md#import-a-prism-launcher-instance).
+- To start from a save, set `prismWorld` to one exact folder name from the preview's `worlds` array. The server copies that save into `world/` and ignores `seed`. Omit `prismWorld` or pass an empty string to generate a fresh world. The required `worldName` independently names the new server.
 
 ### Delete a world
 

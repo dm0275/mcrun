@@ -277,6 +277,13 @@ func (s *Server) createPrismServer(w http.ResponseWriter, r *http.Request, req C
 		return
 	}
 	defer os.RemoveAll(staging)
+	if req.PrismWorld != "" {
+		if err := pack.ExtractWorld(staging, req.PrismWorld); err != nil {
+			s.logger.Printf("failed to extract Prism world: %v", err)
+			writeError(w, http.StatusBadRequest, "could not import the selected world from the Prism ZIP")
+			return
+		}
+	}
 	if err := pack.Extract(staging, selectedMods, selectedMountDirs...); err != nil {
 		s.logger.Printf("failed to extract Prism ZIP: %v", err)
 		writeError(w, http.StatusBadRequest, "failed to extract Prism ZIP")
