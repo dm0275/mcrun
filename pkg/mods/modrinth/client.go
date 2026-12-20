@@ -32,6 +32,7 @@ type Project struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	ServerSide  string `json:"server_side"`
+	ClientSide  string `json:"client_side"`
 	Type        string `json:"project_type"`
 }
 
@@ -219,6 +220,6 @@ func (c *Client) Open(ctx context.Context, t mods.Target, s mods.Spec) (mods.Art
 	}
 	return mods.Artifact{Body: body, SHA512: file.Hashes.SHA512, Spec: mods.Spec{
 		Source: mods.SourceModrinth, Name: p.Title, FileName: file.Name,
-		Modrinth: &mods.ModrinthSpec{ProjectID: p.ID, VersionID: v.ID, Version: v.Number},
+		Modrinth: &mods.ModrinthSpec{ProjectID: p.ID, VersionID: v.ID, Version: v.Number, ClientSide: p.ClientSide},
 	}}, nil
 }

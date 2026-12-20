@@ -13,24 +13,25 @@ const metadataFileName = "metadata.json"
 
 // ServerMetadata stores basic information about a provisioned server.
 type ServerMetadata struct {
-	WorldName         string      `json:"worldName"`
-	Type              string      `json:"type"`
-	Version           string      `json:"version"`
-	Image             string      `json:"image"`
-	Port              string      `json:"port"`
-	MaxMemory         string      `json:"maxMemory,omitempty"`
-	MinMemory         string      `json:"minMemory,omitempty"`
-	MountDirs         []string    `json:"mountDirs,omitempty"`
-	ShowInLANGames    *bool       `json:"showInLanGames,omitempty"`
-	PrismForgeVersion string      `json:"prismForgeVersion,omitempty"`
-	ImportedMods      []string    `json:"importedMods,omitempty"`
-	DisabledPrismMods []string    `json:"disabledPrismMods,omitempty"`
-	Mods              []mods.Spec `json:"mods,omitempty"`
-	EnableRcon        bool        `json:"enableRcon"`
-	RconPort          string      `json:"rconPort,omitempty"`
-	RconPassword      string      `json:"rconPassword,omitempty"`
-	CreatedAt         time.Time   `json:"createdAt"`
-	UpdatedAt         time.Time   `json:"updatedAt"`
+	WorldName          string          `json:"worldName"`
+	Type               string          `json:"type"`
+	Version            string          `json:"version"`
+	Image              string          `json:"image"`
+	Port               string          `json:"port"`
+	MaxMemory          string          `json:"maxMemory,omitempty"`
+	MinMemory          string          `json:"minMemory,omitempty"`
+	MountDirs          []string        `json:"mountDirs,omitempty"`
+	ShowInLANGames     *bool           `json:"showInLanGames,omitempty"`
+	PrismForgeVersion  string          `json:"prismForgeVersion,omitempty"`
+	PrismPackOverrides map[string]bool `json:"prismPackOverrides,omitempty"`
+	ImportedMods       []string        `json:"importedMods,omitempty"`
+	DisabledPrismMods  []string        `json:"disabledPrismMods,omitempty"`
+	Mods               []mods.Spec     `json:"mods,omitempty"`
+	EnableRcon         bool            `json:"enableRcon"`
+	RconPort           string          `json:"rconPort,omitempty"`
+	RconPassword       string          `json:"rconPassword,omitempty"`
+	CreatedAt          time.Time       `json:"createdAt"`
+	UpdatedAt          time.Time       `json:"updatedAt"`
 }
 
 // SaveServerMetadata writes metadata for the provided configuration, preserving the
@@ -64,6 +65,7 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 
 	if existing, err := LoadServerMetadata(cfg.RootDir); err == nil {
 		meta.CreatedAt = existing.CreatedAt
+		meta.PrismPackOverrides = existing.PrismPackOverrides
 		if meta.ShowInLANGames == nil {
 			meta.ShowInLANGames = existing.ShowInLANGames
 		}

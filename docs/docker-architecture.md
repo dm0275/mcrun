@@ -44,7 +44,7 @@ Set these variables in the shell or the repository's `.env` file, then rerun `ma
 | --- | --- |
 | `MCRUN_BIND_IP` | Required for published images. Use `127.0.0.1` for local access or a specific address assigned to the Docker host for a trusted network. Source builds bind to loopback. |
 | `MCRUN_WEB_PORT` | Host port for the dashboard and API, default `8080`. Open `http://<bind-address>:<web-port>`. |
-| `MCRUN_GAME_HOST` | Hostname or IP shown to players alongside the published game port. Defaults to the dashboard hostname. This changes the displayed address only. |
+| `MCRUN_GAME_HOST` | Hostname or IP shown to players and saved in [Prism player packs](user-guide.md#share-a-prism-player-pack) alongside the published game port. Defaults to the dashboard hostname. Set it explicitly when a proxy rewrites the Host header. |
 | `MCRUN_RCON_HOST` | Host used by the dashboard for published RCON ports. Defaults to `host.docker.internal`. |
 | `MCRUN_DOCKER_SOCKET` | Host socket path, default `/var/run/docker.sock`. |
 

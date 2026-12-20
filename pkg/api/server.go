@@ -29,6 +29,7 @@ type Server struct {
 	httpServer       *http.Server
 	logger           *log.Logger
 	prism            prismUploads
+	packDownloads    chan struct{}
 	lanAvailable     atomic.Bool
 	legacyLANMu      sync.Mutex
 	legacyLANRetired bool
@@ -73,11 +74,12 @@ func newServer(host string, port int, ui fs.FS) *Server {
 		rconHost = "127.0.0.1"
 	}
 	s := &Server{
-		catalog:  modrinth.New(),
-		addr:     addr,
-		rconHost: rconHost,
-		logger:   log.New(os.Stdout, "[api] ", log.LstdFlags),
-		prism:    newPrismUploads(),
+		catalog:       modrinth.New(),
+		addr:          addr,
+		rconHost:      rconHost,
+		logger:        log.New(os.Stdout, "[api] ", log.LstdFlags),
+		prism:         newPrismUploads(),
+		packDownloads: make(chan struct{}, 2),
 	}
 
 	mux := http.NewServeMux()
@@ -284,6 +286,10 @@ func (s *Server) handleServerByName(w http.ResponseWriter, r *http.Request) {
 	}
 
 	action := parts[1]
+	if action == "prism-pack" && (len(parts) == 2 || len(parts) == 3 && parts[2] == "mods") {
+		s.handlePrismPack(w, r, worldName, len(parts) == 3)
+		return
+	}
 	if len(parts) == 2 && action == "logs" {
 		s.handleServerLogs(w, r, worldName)
 		return
