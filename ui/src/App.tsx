@@ -275,7 +275,11 @@ export default function App() {
                     Remove ZIP
                   </button>
                 </div>
-                {prism.imageForgeVersion && prism.imageForgeVersion !== prism.forgeVersion && (
+                {!prism.imageForgeVersion ? (
+                  <p className="info" role="status">
+                    Couldn’t verify the local image’s Forge version. MC Run will check the server when it starts.
+                  </p>
+                ) : prism.imageForgeVersion !== prism.forgeVersion && (
                   <p className="info" role="status">
                     The server image uses Forge {prism.imageForgeVersion}. Mods that require Forge {prism.forgeVersion} may fail to load.
                   </p>
@@ -882,7 +886,10 @@ function ServerWorkspace({
                   : <p>Game port unavailable.</p>}
               </section>
               {supportsPack && <PlayerPack world={server.worldName} disabled={!!modDraft || editBusy} />}
-              {meta?.prismForgeVersion && <p className="muted">Original import requested Forge {meta.prismForgeVersion}.</p>}
+              {meta?.type === 'forge' && meta.loaderVersion && <p className="muted">Last detected Forge {meta.loaderVersion}.</p>}
+              {meta?.prismForgeVersion && meta.prismForgeVersion !== meta.loaderVersion && (
+                <p className="muted">Original import requested Forge {meta.prismForgeVersion}.</p>
+              )}
             </>
           )}
           {section === 'Mods' && (meta ? (

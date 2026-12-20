@@ -4,7 +4,8 @@ async function openServer(page: Page, type = 'forge', version = 'forge-1.20.1') 
   await page.route('**/api/capabilities', (route) => route.fulfill({ json: { gameHost: 'play.lan' } }));
   await page.route('**/api/servers', (route) => route.fulfill({ json: [{
     worldName: 'alpine', status: 'stopped', gamePort: 25578, hasCompose: true,
-    metadata: { worldName: 'alpine', type, version, port: '25578', importedMods: ['example.jar'] },
+    metadata: { worldName: 'alpine', type, version, port: '25578', importedMods: ['example.jar'],
+      loaderVersion: '47.4.29', prismForgeVersion: '47.4.10' },
   }] }));
   await page.goto('/');
   await expect(page.getByText('play.lan:25578', { exact: true })).toBeVisible();
@@ -12,6 +13,8 @@ async function openServer(page: Page, type = 'forge', version = 'forge-1.20.1') 
 
 test('downloads a Prism ZIP and recovers from a failed download', async ({ page }) => {
   await openServer(page);
+  await expect(page.getByText('Last detected Forge 47.4.29.')).toBeVisible();
+  await expect(page.getByText('Original import requested Forge 47.4.10.')).toBeVisible();
   const download = page.getByRole('button', { name: 'Download Prism pack' });
   await page.route('**/api/servers/alpine/prism-pack', (route) =>
     route.fulfill({ contentType: 'application/zip', body: Buffer.from('PK') }));

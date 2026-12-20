@@ -21,8 +21,18 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	t.Setenv("MCRUN_PRISM_MAX_UPLOAD_MIB", "")
 	t.Setenv("TMPDIR", t.TempDir())
 	bin := t.TempDir()
-	docker := "#!/bin/sh\nif [ \"$1\" = inspect ]; then exit 1; fi\n" +
-		"printf '%s\\n' \"$*\" >> \"$MCRUN_TEST_DOCKER_CALLS\"\n"
+	docker := `#!/bin/sh
+if [ "$1" = inspect ]; then
+    case "$3:$6" in
+      image:dm0275/minecraft-server:forge-1.20.1) version=47.4.28 ;;
+      container:prism-test-minecraft) version=47.4.29 ;;
+      *) exit 1 ;;
+    esac
+    printf 'MC_SERVER_TYPE=forge\nMC_VERSION=1.20.1\nFORGE_VERSION=%s\n' "$version"
+    exit 0
+fi
+printf '%s\n' "$*" >> "$MCRUN_TEST_DOCKER_CALLS"
+`
 	writePrismTestFile(t, filepath.Join(bin, "docker"), docker, 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	dockerCalls := filepath.Join(t.TempDir(), "docker-calls")
@@ -69,7 +79,7 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	if err := json.Unmarshal(preview.Body.Bytes(), &pack); err != nil || strings.Join(pack.Mods, ",") != "a.jar,b.jar" {
 		t.Fatalf("unexpected preview: %s", preview.Body)
 	}
-	if pack.ForgeVersion != "47.4.10" || pack.ImageForgeVersion != "47.3.6" {
+	if pack.ForgeVersion != "47.4.10" || pack.ImageForgeVersion != "47.4.28" {
 		t.Fatalf("expected both Forge versions in preview: %s", preview.Body)
 	}
 	if strings.Join(pack.MountDirs, ",") != "config,customnpcs,defaultconfigs,empty,example-pack,journeymap,kubejs,limitless_vehicle,tacz" ||
@@ -147,7 +157,7 @@ func TestPrismImportCreatesAndPreservesServer(t *testing.T) {
 	}
 
 	meta, err := minecraft.LoadServerMetadata(root)
-	if err != nil || len(meta.ImportedMods) != 1 || meta.ImportedMods[0] != "a.jar" || meta.PrismForgeVersion != "47.4.10" {
+	if err != nil || len(meta.ImportedMods) != 1 || meta.ImportedMods[0] != "a.jar" || meta.PrismForgeVersion != "47.4.10" || meta.LoaderVersion != "47.4.29" {
 		t.Fatalf("unexpected metadata: %+v, %v", meta, err)
 	}
 	if meta.Port != "25566" || meta.RconPort != "25576" {
@@ -251,7 +261,7 @@ esac
 		MountDirs []string
 	}
 	if preview.Code != http.StatusCreated || json.Unmarshal(preview.Body.Bytes(), &pack) != nil ||
-		strings.Join(pack.Worlds, ",") != "My base,My base copy" || len(pack.MountDirs) != 0 {
+		strings.Contains(preview.Body.String(), "imageForgeVersion") || strings.Join(pack.Worlds, ",") != "My base,My base copy" || len(pack.MountDirs) != 0 {
 		t.Fatalf("unexpected preview: %d %s", preview.Code, preview.Body)
 	}
 	create := func(id string, world any) *httptest.ResponseRecorder {

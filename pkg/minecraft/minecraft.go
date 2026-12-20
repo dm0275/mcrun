@@ -160,7 +160,7 @@ func StartServer(mcconfig *MinecraftConfig) error {
 		},
 	}
 
-	return runComposeUp(execCfg)
+	return runComposeUp(execCfg, mcconfig.WorldName)
 }
 
 func StartServerFromCompose(worldName string) error {
@@ -205,18 +205,20 @@ func StartServerFromCompose(worldName string) error {
 	if err := validateSavedCompose(composeFile, worldName, execCfg.Environment); err != nil {
 		return err
 	}
-	return runComposeUp(execCfg)
+	return runComposeUp(execCfg, worldName)
 }
 
-func runComposeUp(cfg utils.ExecConfig) error {
+func runComposeUp(cfg utils.ExecConfig, worldName string) error {
 	out, err := utils.Exec(cfg)
 	if err != nil {
 		fmt.Println(out)
 		if strings.Contains(out, "port is already allocated") || strings.Contains(out, "address already in use") {
 			return ErrPortBind
 		}
+		return err
 	}
-	return err
+	refreshLoaderVersion(worldName)
+	return nil
 }
 
 func StopServer(dockerComposeFile string) error {

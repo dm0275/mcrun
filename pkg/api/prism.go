@@ -168,9 +168,9 @@ func (s *Server) handlePrismUpload(w http.ResponseWriter, r *http.Request) {
 	keep = true
 	writeJSON(w, http.StatusCreated, struct {
 		ID                string `json:"id"`
-		ImageForgeVersion string `json:"imageForgeVersion"`
+		ImageForgeVersion string `json:"imageForgeVersion,omitempty"`
 		*minecraft.PrismArchive
-	}{ID: id, ImageForgeVersion: minecraft.PrismImageForgeVersion, PrismArchive: pack})
+	}{ID: id, ImageForgeVersion: minecraft.PrismImageForgeVersion(r.Context()), PrismArchive: pack})
 }
 
 func (s *Server) handlePrismDiscard(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +202,7 @@ func (s *Server) createPrismServer(w http.ResponseWriter, r *http.Request, req C
 	}
 
 	defaults := minecraft.NewMinecraftForgeConfig()
-	tag := "forge-" + minecraft.PrismMinecraftVersion
+	tag := minecraft.PrismImageTag
 	if (req.Type != "" && cfg.ServerType != "forge") ||
 		(req.Version != "" && cfg.Version != tag) {
 		writeError(w, http.StatusBadRequest, "Prism imports require the default Forge 1.20.1 image")

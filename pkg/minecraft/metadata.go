@@ -23,6 +23,7 @@ type ServerMetadata struct {
 	MountDirs          []string        `json:"mountDirs,omitempty"`
 	ShowInLANGames     *bool           `json:"showInLanGames,omitempty"`
 	PrismForgeVersion  string          `json:"prismForgeVersion,omitempty"`
+	LoaderVersion      string          `json:"loaderVersion,omitempty"`
 	PrismPackOverrides map[string]bool `json:"prismPackOverrides,omitempty"`
 	ImportedMods       []string        `json:"importedMods,omitempty"`
 	DisabledPrismMods  []string        `json:"disabledPrismMods,omitempty"`
@@ -66,6 +67,9 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 	if existing, err := LoadServerMetadata(cfg.RootDir); err == nil {
 		meta.CreatedAt = existing.CreatedAt
 		meta.PrismPackOverrides = existing.PrismPackOverrides
+		if existing.Type == meta.Type && existing.Image == meta.Image && existing.Version == meta.Version {
+			meta.LoaderVersion = existing.LoaderVersion
+		}
 		if meta.ShowInLANGames == nil {
 			meta.ShowInLANGames = existing.ShowInLANGames
 		}
@@ -80,6 +84,10 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 
 func saveMetadata(root string, meta *ServerMetadata) error {
 	meta.UpdatedAt = time.Now().UTC()
+	return writeMetadata(root, meta)
+}
+
+func writeMetadata(root string, meta *ServerMetadata) error {
 	data, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return err

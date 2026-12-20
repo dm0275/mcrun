@@ -16,11 +16,10 @@ import (
 
 const (
 	PrismMinecraftVersion = "1.20.1"
-	// The minecraft-server-docker build for the forge-1.20.1 image.
-	PrismImageForgeVersion = "47.3.6"
-	maxPrismEntries        = 20000
-	maxPrismExpanded       = 2 << 30
-	maxPrismManifest       = 1 << 20
+	PrismImageTag         = "forge-" + PrismMinecraftVersion
+	maxPrismEntries       = 20000
+	maxPrismExpanded      = 2 << 30
+	maxPrismManifest      = 1 << 20
 )
 
 var defaultPrismMountDirs = []string{"config", "defaultconfigs", "kubejs"}
