@@ -36,6 +36,7 @@ type PrismArchive struct {
 	MinecraftVersion string   `json:"minecraftVersion"`
 	ForgeVersion     string   `json:"forgeVersion"`
 	Mods             []string `json:"mods"`
+	Worlds           []string `json:"worlds"`
 	MountDirs        []string `json:"mountDirs"`
 	DefaultMountDirs []string `json:"defaultMountDirs"`
 
@@ -90,6 +91,7 @@ func ReadPrismArchive(src io.ReaderAt, size int64) (*PrismArchive, error) {
 
 	pack := &PrismArchive{
 		Mods:             []string{},
+		Worlds:           []string{},
 		MountDirs:        []string{},
 		DefaultMountDirs: []string{},
 		files:            make(map[string]*zip.File),
@@ -115,6 +117,15 @@ func ReadPrismArchive(src io.ReaderAt, size int64) (*PrismArchive, error) {
 				continue
 			}
 			pack.Mods = append(pack.Mods, name)
+		} else if first == "saves" {
+			// A save is a source for the managed world, never a folder mount.
+			world, member, nested := strings.Cut(name, "/")
+			if !nested || member == "session.lock" {
+				continue
+			}
+			if member == "level.dat" && entry.Mode().IsRegular() && entry.UncompressedSize64 > 0 {
+				pack.Worlds = append(pack.Worlds, world)
+			}
 		} else {
 			dir := file
 			if entry.Mode().IsRegular() {
@@ -153,6 +164,7 @@ func ReadPrismArchive(src io.ReaderAt, size int64) (*PrismArchive, error) {
 	}
 	sort.Strings(pack.MountDirs)
 	sort.Strings(pack.Mods)
+	sort.Strings(pack.Worlds)
 	return pack, nil
 }
 
@@ -271,6 +283,34 @@ func (pack *PrismArchive) Extract(root string, mods []string, mountDirs ...strin
 		first, _, _ := strings.Cut(file, "/")
 		if mounts[first] {
 			if err := extractZipFile(tree, file, entry); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// ExtractWorld installs one previewed save directly into the managed world directory.
+func (pack *PrismArchive) ExtractWorld(root, world string) error {
+	if _, found := slices.BinarySearch(pack.Worlds, world); !found {
+		return fmt.Errorf("world %q is unavailable in the Prism ZIP", world)
+	}
+	tree, err := openFileTree(root)
+	if err != nil {
+		return err
+	}
+	defer tree.Close()
+	prefix := "saves/" + world + "/"
+	for _, dir := range pack.directories {
+		if relative, ok := strings.CutPrefix(dir, prefix); ok {
+			if err := tree.MkdirAll(filepath.FromSlash("world/"+relative), 0o755); err != nil {
+				return err
+			}
+		}
+	}
+	for file, entry := range pack.files {
+		if relative, ok := strings.CutPrefix(file, prefix); ok {
+			if err := extractZipFile(tree, "world/"+relative, entry); err != nil {
 				return err
 			}
 		}

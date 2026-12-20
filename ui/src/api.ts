@@ -13,6 +13,7 @@ export interface CreateServerPayload {
   mods?: ModSpec[];
   files?: File[];
   prismImportId?: string;
+  prismWorld?: string;
   prismMods?: string[];
   prismMountDirs?: string[];
   showInLanGames?: boolean;
@@ -73,6 +74,7 @@ export interface PrismImport {
   minecraftVersion: string;
   forgeVersion: string;
   imageForgeVersion?: string;
+  worlds: string[];
   mods: string[];
   mountDirs: string[];
   defaultMountDirs?: string[];

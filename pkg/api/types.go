@@ -29,6 +29,7 @@ type CreateServerRequest struct {
 	MountDirs         []string    `json:"mountDirs"`
 	Mods              []mods.Spec `json:"mods"`
 	PrismImportID     string      `json:"prismImportId"`
+	PrismWorld        string      `json:"prismWorld"`
 	PrismMods         []string    `json:"prismMods"`
 	PrismMountDirs    []string    `json:"prismMountDirs"`
 	EnableRcon        *bool       `json:"enableRcon"`
@@ -49,6 +50,9 @@ func (r CreateServerRequest) ToMinecraftConfig() (*minecraft.MinecraftConfig, er
 	worldName := strings.TrimSpace(r.WorldName)
 	if worldName == "" {
 		return nil, errWorldNameRequired
+	}
+	if r.PrismWorld != "" && r.PrismImportID == "" {
+		return nil, errors.New("prismWorld requires a prismImportId")
 	}
 	var cfg *minecraft.MinecraftConfig
 	switch strings.ToLower(strings.TrimSpace(r.Type)) {
@@ -78,7 +82,7 @@ func (r CreateServerRequest) ToMinecraftConfig() (*minecraft.MinecraftConfig, er
 	if strings.TrimSpace(r.Image) != "" {
 		cfg.Image = r.Image
 	}
-	if strings.TrimSpace(r.Seed) != "" {
+	if r.PrismWorld == "" && strings.TrimSpace(r.Seed) != "" {
 		cfg.Seed = r.Seed
 	}
 	if strings.TrimSpace(r.GameMode) != "" {
