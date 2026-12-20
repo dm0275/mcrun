@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './admin';
 
 async function openOverview(page: Page, port?: number, host?: string) {
   await page.route('**/api/capabilities', (route) => route.fulfill({ json: { lanDiscovery: false, gameHost: host } }));
@@ -58,4 +58,13 @@ test('hides the copy action when the game port is unavailable', async ({ page })
   const connection = await openOverview(page);
   await expect(connection.getByText('Game port unavailable.')).toBeVisible();
   await expect(connection.getByRole('button')).toHaveCount(0);
+});
+
+test('an expired admin session closes the workspace and clears world details', async ({ page }) => {
+  await openOverview(page, 25578);
+  await expect(page.getByRole('heading', { name: 'forge-world' })).toBeVisible();
+  await page.route('**/api/servers', route => route.fulfill({ status: 401, json: { error: 'expired' } }));
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByText('forge-world')).toHaveCount(0);
 });

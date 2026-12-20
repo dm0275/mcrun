@@ -52,7 +52,7 @@ fi
 				}
 			}
 
-			server := NewServer("127.0.0.1", 0)
+			server := adminTestServer(t)
 			res := prismTestRequest(server, http.MethodPatch, "/servers/target", "application/json", []byte(tt.body))
 			if res.Code != tt.wantStatus {
 				t.Fatalf("update: got %d, want %d, body %s", res.Code, tt.wantStatus, res.Body)

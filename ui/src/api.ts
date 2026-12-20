@@ -30,6 +30,9 @@ async function fetchAPI(path: string, init?: RequestInit) {
     ...init,
   });
 
+  if (response.status === 401 && !path.startsWith('/auth/')) {
+    window.dispatchEvent(new Event('mcrun:unauthorized'));
+  }
   if (!response.ok) {
     let message = `Request failed with status ${response.status}`;
     try {
@@ -93,9 +96,10 @@ export function discardPrismImport(id: string) {
 }
 
 export interface ServerInfo {
+  capabilities?: string[];
   worldName: string;
-  path: string;
-  hasCompose: boolean;
+  path?: string;
+  hasCompose?: boolean;
   status?: string;
   gamePort?: number;
   metadata?: ServerMetadata;
@@ -118,7 +122,6 @@ export interface ServerMetadata {
   loaderVersion?: string;
   enableRcon?: boolean;
   rconPort?: string;
-  rconPassword?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -277,4 +280,45 @@ export function searchMods(target: ModTarget, q: string, signal: AbortSignal) {
 export function modVersions(target: ModTarget, projectId: string, signal: AbortSignal) {
   const params = new URLSearchParams({ ...target, projectId });
   return request<ModrinthVersion[]>(`/mods/modrinth/versions?${params}`, { signal });
+}
+
+export interface Identity {
+  username?: string;
+  capabilities?: string[];
+  quotas?: {
+    maxOwned: number;
+    maxRunning: number;
+    maxMemoryMiB: number;
+    maxTotalMemoryMiB: number;
+    maxStorageMiB: number;
+  };
+  issuer: string;
+  subject: string;
+  role: string;
+}
+
+export async function getSession(): Promise<Identity | null> {
+  const response = await fetch(`${API_BASE}/auth/session`, { cache: 'no-store' });
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error('Could not check your session.');
+  return response.json();
+}
+
+export function signIn(username: string, password: string) {
+  return request<Identity>('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+}
+
+export function signOut() {
+  return request<void>('/auth/logout', { method: 'POST' });
+}
+
+interface AccessList {
+  owner: string;
+  members: { username: string; role: string }[];
+}
+
+export function worldAccess(world: string, change?: { username: string; method: 'POST' | 'DELETE' }) {
+  return request<AccessList>(`/servers/${encodeURIComponent(world)}/access`, change && {
+    method: change.method, body: JSON.stringify({ username: change.username }),
+  });
 }

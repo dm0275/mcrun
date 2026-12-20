@@ -46,12 +46,12 @@ type ServerConfig struct {
 	Motd                        string `prop:"motd"`
 	EnableRcon                  bool   `prop:"enable-rcon"`
 	RconPort                    int    `prop:"rcon.port" default:"25575"`
-	RconPassword                string `prop:"rcon.password" default:"minecraft"`
+	RconPassword                string `prop:"rcon.password"`
 }
 
 func (s ServerConfig) MarshalAndWriteToFile(filePath string) error {
 	// Create the parameters file
-	paramsFile, err := os.Create(filePath)
+	paramsFile, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,6 @@ func NewServerConfig() *ServerConfig {
 		Motd:                        "Docker Minecraft Server",
 		EnableRcon:                  false,
 		RconPort:                    25575,
-		RconPassword:                "minecraft",
 	}
 }
 

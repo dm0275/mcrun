@@ -1,0 +1,29 @@
+# Copy to MCRUN_DIR/.authorization.yaml and restart the API.
+# Lists replace a role's grants. Omitted fields keep the built-in defaults.
+creator:
+  capabilities:
+    - create
+    - import
+    - upload
+    - view.assigned
+    - pack.assigned
+    - view.own
+    - start.own
+    - stop.own
+    - logs.own
+    - rcon.own
+    - pack.own
+    - update.own
+    - mods.own
+    - access.own
+    - delete.own
+  quotas:
+    maxOwned: 3
+    maxRunning: 2
+    maxMemoryMiB: 6144
+    maxTotalMemoryMiB: 10240
+    maxStorageMiB: 51200
+operator:
+  capabilities: [view.assigned, pack.assigned, start.assigned, stop.assigned, logs.assigned, rcon.assigned]
+player:
+  capabilities: [view.assigned, pack.assigned]

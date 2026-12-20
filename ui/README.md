@@ -10,12 +10,13 @@ From the repository root with a JDK such as Java 21 or 25 installed, run the Gra
 
 ```bash
 (cd ui && npm ci)
+go run -mod=readonly . admin set admin  # only for setup or password reset
 ./gradlew dev
 ```
 
 Open [the development dashboard](http://127.0.0.1:5173). [The dev script](../scripts/dev.sh) starts the Go API and Vite, installing dependencies if Vite is missing. Press Ctrl+C to stop both. Minecraft containers keep running.
 
-For an isolated inventory, set `MCRUN_DIR` to a separate absolute path before starting the API. The development dashboard can change real worlds on the connected Docker host.
+For an isolated inventory, set `MCRUN_DIR` to a separate absolute path before creating the account and starting the API. Use HTTPS for access beyond loopback. The development dashboard can change real worlds on the connected Docker host.
 
 ## Run Vite separately
 
@@ -54,6 +55,6 @@ npm run test:integration
 
 - `npm run build` checks TypeScript and writes the production bundle to `ui/dist/`. Serve it with the [Go binary](../docs/backend/README.md#run-the-api).
 - `npm test` runs the [API client tests](unit/) and [browser scenarios](tests/) against Vite on port 5174 with mocked API responses. Use `npm run test:unit` for just the client tests. Node reports coverage for `src/api.ts` only.
-- `npm run test:integration` rebuilds the dashboard and runs [Chromium](integration/dashboard.spec.ts) against the [Go handler](../pkg/api/dashboard_integration_test.go) on a temporary loopback port. It exercises creation, a port conflict, refresh, stop, start and deletion using temporary data and a simulated Docker CLI.
+- `npm run test:integration` rebuilds the dashboard and runs [Chromium](integration/dashboard.spec.ts) against the [Go handler](../pkg/api/dashboard_integration_test.go) on a temporary loopback port. It exercises sign-in, sign-out, creation, a port conflict, refresh, stop, start and deletion using temporary data and a simulated Docker CLI.
 
 Neither browser suite needs a running Docker daemon or a Minecraft installation. CI runs both test commands on pull requests to `main`.

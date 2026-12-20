@@ -1,0 +1,104 @@
+# Dashboard accounts and permissions
+
+The dashboard and HTTP API require local sign-in. Each account has one role. MC Run checks that role against world ownership and assignments on each request. Joining Minecraft itself is separate from signing in to MC Run.
+
+## First sign-in and upgrades
+
+Use a build that includes the `admin` command. The older published images through v0.11.1 have no dashboard authentication. To try the current checkout, run `make rebuild` on your Docker host. Keep the management port on loopback. Use an [HTTPS reverse proxy](docker-architecture.md#connect-a-reverse-proxy-on-the-same-docker-host) for remote access.
+
+Create an account from the directory containing `compose.yaml`. Replace `alex` with your username.
+
+```bash
+docker compose exec mcrun mcrun admin set alex
+```
+
+For a standalone binary, run `./mcrun admin set alex` with the same `MCRUN_DIR` and filesystem access as the API process. Use 1–32 lowercase letters, digits, underscores or hyphens, starting with a letter or digit. Enter a unique passphrase of at least 15 characters at the hidden prompt. Provisioning tools can pipe a single line to `admin set alex --password-stdin`. For Compose, use `exec -T` when piping.
+
+Open [the local dashboard](http://127.0.0.1:8080) or your HTTPS address and sign in. There is no default account or public registration. An installation with zero accounts stays locked until a host operator creates one. Before restarting older worlds with RCON enabled, [update their console settings](docker-architecture.md#upgrade-rcon-worlds). Update scripts to [sign in to the API](backend/README.md#http-api) before upgrading. The host CLI continues to use local filesystem and Docker permissions.
+
+## Roles and world access
+
+| Role | Default permissions |
+| --- | --- |
+| `admin` | Manage all worlds, including legacy worlds, and assign access. No quotas. |
+| `creator` | Create and import worlds. Manage, share and delete their own worlds. View connection details and download supported packs on assigned worlds. |
+| `operator` | View, start, stop, read logs, use enabled RCON and download supported packs on assigned worlds. |
+| `player` | See status and connection details and download supported packs on assigned worlds. |
+
+Create individual accounts from the Docker host. Each command prompts for a password.
+
+```bash
+docker compose exec mcrun mcrun account set robin --role creator
+docker compose exec mcrun mcrun account set sam --role operator
+docker compose exec mcrun mcrun account set lee --role player
+```
+
+To share a world, sign in as its creator or an administrator. Select the world, open **Access**, enter an existing username and choose **Grant access**. Use **Remove** to revoke the assignment. A creator assigned to another person's world cannot delete it. New worlds created through the API record the signed-in account as owner. Pre-existing and CLI-created worlds have no implicit owner. An admin can assign accounts to a world with saved metadata.
+
+Only grant creator access to people you trust with executable mods and server configuration. An operator with RCON can run powerful game commands. Remove `rcon.assigned` from the operator capabilities if operators only need lifecycle controls, logs and downloads. Restrict host shell and Docker access separately. The host CLI can manage all worlds.
+
+## Change a role, reset a password or remove an account
+
+```bash
+docker compose exec mcrun mcrun account role sam player
+docker compose exec mcrun mcrun account set sam --role player
+docker compose exec mcrun mcrun account remove sam
+```
+
+The first command preserves the password. The second prompts for a new password and sets the specified role. Both preserve the account's identity. The legacy `admin set` shortcut grants the admin role by default. Removing an account leaves its worlds on disk under administrator control. Recreating its username gives the replacement a new identity with no inherited ownership or assignments.
+
+Each change invalidates that user's sessions on the next request. **Sign out** ends the current session. Sessions expire after 12 hours or when the API restarts. After five failed sign-ins for one username, MC Run delays further attempts for that username by 30 seconds. Subsequent failures double the delay up to four minutes. A successful login or 15 minutes without another failure clears the count. The API allows two concurrent password checks across the instance. It rechecks the account after waiting for the provisioning lock and before saving downloaded mods.
+
+## Audit events
+
+The API logs sign-ins, sign-outs, writes and failed requests as structured events with the HTTP status, action, authenticated identity and applicable world or target account. For example, an access grant records the acting account, world and recipient. Audit events omit passwords, cookies, upload tokens and console command text. The host CLI logs successful account operations with the effective OS user ID on stderr. Capture the CLI output separately when you use Compose exec. Restrict access to these logs because they contain account and world names.
+
+## Configure capabilities and quotas
+
+The [example policy](authorization.example.yaml) matches the built-in defaults. For a new policy, copy it to the data directory on the Docker host. Use the same `MCRUN_DIR` as Compose. Edit the copy and restart the API.
+
+```bash
+cp -n docs/authorization.example.yaml "${MCRUN_DIR:-$HOME/.mcrun}/.authorization.yaml"
+# Edit the copied file, then restart.
+docker compose restart mcrun
+```
+
+Omitted roles and quota fields retain their defaults. A capabilities list replaces all grants for that role. Use `[]` to grant nothing. The admin role is fixed. Unknown fields, invalid capabilities and negative quotas prevent startup. The following policy allows creators to own one world and restricts operators to monitoring it.
+
+```yaml
+creator:
+  quotas:
+    maxOwned: 1
+operator:
+  capabilities: [view.assigned, logs.assigned]
+```
+
+- `create` provisions and starts new worlds and requires `view.own`. `import` permits Prism ZIP imports with `create` and `mods.own`. `upload` permits direct JAR uploads with mod access. Prism imports can include bundled JARs.
+- Append `.own` or `.assigned` to `view`, `start`, `stop`, `logs`, `rcon`, `pack`, `update` and `mods`. World actions require visibility. `update` covers configuration, folders and LAN settings. Changing RCON settings also requires `rcon`. `mods` covers mod management and player pack configuration.
+- `access.own` manages assignments. `delete.own` allows permanent deletion. Neither permission accepts the assigned scope.
+
+Limits apply per owner, including when an operator starts a world. Hidden worlds still count. If saved world metadata is unreadable, inconsistent or missing alongside a Compose file, quota checks block provisioning, starts and edits for limited owners. An administrator should restore the affected metadata from backup. Zero disables an individual limit. The operator and player defaults have no quotas because they cannot provision worlds.
+
+| Field | Creator default | What it limits |
+| --- | ---: | --- |
+| `maxOwned` | 3 | Total saved worlds |
+| `maxRunning` | 2 | Concurrent active worlds |
+| `maxMemoryMiB` | 6144 | Configured maximum Java heap per world |
+| `maxTotalMemoryMiB` | 10240 | Combined configured maximum heap, including stopped worlds |
+| `maxStorageMiB` | 51200 | Regular files under owned world directories during provisioning, configuration changes, uploads and starts |
+
+Use whole numbers such as `3072M` or `3G` for heap settings. These checks govern management requests. Running games can grow their files, temporary uploads need extra disk space and Java can use memory beyond its heap. Use filesystem and container limits for hard resource isolation. Lowering a quota leaves existing data and running worlds intact.
+
+## Storage and network access
+
+- Each local account has an owner-only file named `.admin-<username>.json` in `MCRUN_DIR`. Include hidden files when backing up that directory. Anyone who can write to it can provision an administrator. The files hold a random salt and an Argon2id password hash. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+- [SCS](https://github.com/alexedwards/scs) keeps sessions in memory in one Go process. The browser receives a host-only, Secure, HttpOnly, SameSite=Strict cookie. Keep the dashboard on a trusted hostname. Use HTTPS if your browser rejects secure cookies on loopback. Plain HTTP on a remote LAN address cannot be used for dashboard sign-in.
+- The login page, its static assets and `/healthz` are public. Both `/servers` and `/api/servers` and their subroutes require a session and the relevant permissions, including logs, Prism downloads and uploads. Go checks cross-origin browser writes. The API ignores forwarded user and group headers.
+- With Compose discovery enabled, a private volume shares a rotating token with the LAN announcer. The announcer can only read `GET /lan-worlds`. It has no access to password files or the Docker socket. Use the matching Compose files and image together.
+- Game ports and RCON have separate access controls. MC Run generates a random RCON password when first enabled without a custom password and replaces the legacy default when saving settings. The web API omits RCON passwords from responses. Protect world metadata and generated Compose files, including backups, since they contain the credentials. See [RCON network settings](docker-architecture.md#upgrade-rcon-worlds).
+
+## Future authentik integration
+
+Local accounts are the only sign-in method in this release. No database or subscription is required. Ownership and assignments use the [issuer and subject pair](https://openid.net/specs/openid-connect-core-1_0.html#ClaimStability). The local issuer uses a stable account identifier. A future OIDC adapter can register its issuer for session validation and account lookup and use the same role policy and quota checks.
+
+For authentik, map explicitly approved [group claims](https://docs.goauthentik.io/add-secure-apps/providers/property-mappings/) to MC Run roles after validating the OIDC response. Require an explicit admin grant. Keep world membership and ownership in MC Run. Extend the assignment picker to select an issuer and account, and require explicit linking before migrating any local grants. A matching username or email alone is insufficient. Keep the host CLI available for recovery.

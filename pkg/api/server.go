@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dm0275/mcrun/pkg/auth"
 	"github.com/dm0275/mcrun/pkg/minecraft"
 	"github.com/dm0275/mcrun/pkg/mods"
 	"github.com/dm0275/mcrun/pkg/mods/modrinth"
@@ -23,6 +24,7 @@ import (
 
 // Server exposes an HTTP API for provisioning Minecraft servers via mcrun.
 type Server struct {
+	access           *accessControl
 	catalog          *modrinth.Client
 	addr             string
 	rconHost         string
@@ -73,7 +75,12 @@ func newServer(host string, port int, ui fs.FS) *Server {
 	if rconHost == "" {
 		rconHost = "127.0.0.1"
 	}
+	dir, err := minecraft.McRunHomeDir()
+	if err != nil {
+		log.Printf("Cannot load account directory, sign-in unavailable: %v", err)
+	}
 	s := &Server{
+		access:        newAccessControl(dir),
 		catalog:       modrinth.New(),
 		addr:          addr,
 		rconHost:      rconHost,
@@ -84,6 +91,9 @@ func newServer(host string, port int, ui fs.FS) *Server {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.handleHealth)
+	mux.HandleFunc("/auth/login", s.access.login)
+	mux.HandleFunc("/auth/session", s.access.session)
+	mux.HandleFunc("/auth/logout", s.access.logout)
 	mux.HandleFunc("/capabilities", s.handleCapabilities)
 	mux.HandleFunc("/lan-worlds", s.handleLANWorlds)
 	mux.HandleFunc("/mods/modrinth/", s.handleModrinth)
@@ -92,14 +102,15 @@ func newServer(host string, port int, ui fs.FS) *Server {
 	mux.HandleFunc("/imports/prism", s.handlePrismUpload)
 	mux.HandleFunc("/imports/prism/", s.handlePrismDiscard)
 
-	var handler http.Handler = mux
+	apiHandler := s.auditRequests(s.access.protect(mux))
+	handler := apiHandler
 	if ui != nil {
 		web := http.NewServeMux()
-		web.Handle("/api/", http.StripPrefix("/api", mux))
+		web.Handle("/api/", http.StripPrefix("/api", apiHandler))
 		static := http.FileServer(http.FS(ui))
 		web.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			if _, pattern := mux.Handler(r); pattern != "" {
-				mux.ServeHTTP(w, r)
+				apiHandler.ServeHTTP(w, r)
 				return
 			}
 			static.ServeHTTP(w, r)
@@ -108,8 +119,9 @@ func newServer(host string, port int, ui fs.FS) *Server {
 	}
 
 	s.httpServer = &http.Server{
-		Addr:    addr,
-		Handler: s.logRequests(handler),
+		Addr:              addr,
+		ReadHeaderTimeout: 10 * time.Second,
+		Handler:           s.securityHeaders(handler),
 	}
 
 	return s
@@ -123,6 +135,12 @@ func (s *Server) Addr() string {
 // Start begins serving requests. If the provided context is cancelled the server
 // attempts a graceful shutdown.
 func (s *Server) Start(ctx context.Context) error {
+	if s.access.policyErr != nil {
+		return fmt.Errorf("load .authorization.yaml: %w", s.access.policyErr)
+	}
+	if err := s.access.startAnnouncerAccess(); err != nil {
+		return fmt.Errorf("prepare LAN inventory access: %w", err)
+	}
 	startupCtx := ctx
 	if startupCtx == nil {
 		startupCtx = context.Background()
@@ -161,15 +179,15 @@ func (s *Server) Start(ctx context.Context) error {
 	return err
 }
 
-func (s *Server) logRequests(next http.Handler) http.Handler {
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && (r.URL.Path == "/lan-worlds" || r.URL.Path == "/api/lan-worlds") {
 			next.ServeHTTP(w, r)
 			return
 		}
-		start := time.Now()
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(w, r)
-		s.logger.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start))
 	})
 }
 
@@ -270,6 +288,7 @@ func (s *Server) handleServerByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	audit(r).World = worldName
 	if len(parts) == 1 && r.Method == http.MethodPatch {
 		s.handleUpdateServer(w, r, worldName)
 		return
@@ -286,6 +305,10 @@ func (s *Server) handleServerByName(w http.ResponseWriter, r *http.Request) {
 	}
 
 	action := parts[1]
+	if len(parts) == 2 && action == "access" {
+		s.handleAccess(w, r, worldName)
+		return
+	}
 	if action == "prism-pack" && (len(parts) == 2 || len(parts) == 3 && parts[2] == "mods") {
 		s.handlePrismPack(w, r, worldName, len(parts) == 3)
 		return
@@ -349,7 +372,12 @@ func (s *Server) handleServerLogs(w http.ResponseWriter, r *http.Request, world 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
+	unlock := s.lockWorld(w, r, world, "logs")
+	if unlock == nil {
+		return
+	}
 	text, truncated, err := minecraft.ServerLogs(ctx, world, tail)
+	unlock()
 	switch {
 	case errors.Is(err, os.ErrNotExist), errors.Is(err, minecraft.ErrOutsideDataDir):
 		writeError(w, http.StatusNotFound, "server not found")
@@ -371,7 +399,7 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 
 	var req CreateServerRequest
-	uploads, ok := decodeServerForm(w, r, &req)
+	uploads, ok := s.decodeServerForm(w, r, "", &req)
 	if !ok {
 		return
 	}
@@ -383,11 +411,15 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unlock := s.lockProvisioning(w)
+	audit(r).World = config.WorldName
+	unlock := s.lockProvisioning(w, r)
 	if unlock == nil {
 		return
 	}
 	defer unlock()
+	if !s.authorizeCreate(w, r, config, req, len(uploads) > 0) {
+		return
+	}
 	if req.PrismImportID != "" {
 		s.createPrismServer(w, r, req, config)
 		return
@@ -417,7 +449,16 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 			config.RconPassword = meta.RconPassword
 		}
 	}
-	if !assignServerPorts(w, config) || !s.prepareServer(w, r.Context(), config) {
+	if !assignServerPorts(w, r, config) {
+		return
+	}
+	if !s.prepareServer(w, r, config) {
+		if config.Owner != nil && identity(r).Role != auth.Admin && config.RootDir != "" {
+			// The create check proved both names were free under this lock.
+			if err := minecraft.DeleteServerResources(config.WorldName); err != nil && !errors.Is(err, os.ErrNotExist) {
+				s.logger.Printf("clean up failed create: %v", err)
+			}
+		}
 		return
 	}
 	if err := minecraft.StartServer(config); err != nil {
@@ -436,25 +477,43 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func assignServerPorts(w http.ResponseWriter, config *minecraft.MinecraftConfig) bool {
+func assignServerPorts(w http.ResponseWriter, r *http.Request, config *minecraft.MinecraftConfig) bool {
 	if err := minecraft.AssignServerPorts(config); err != nil {
+		if identity(r).Role != auth.Admin {
+			writeError(w, http.StatusBadRequest, "game or RCON port unavailable or invalid")
+			return false
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return false
 	}
 	return true
 }
 
-func (s *Server) lockProvisioning(w http.ResponseWriter) func() {
+func (s *Server) lockProvisioning(w http.ResponseWriter, r *http.Request) func() {
 	unlock, err := minecraft.LockProvisioning()
 	if err != nil {
 		s.logger.Printf("failed to lock server provisioning: %v", err)
 		writeError(w, http.StatusInternalServerError, "failed to prepare server configuration")
 		return nil
 	}
+	// Account roles and revisions can change while reading uploads or
+	// waiting for another world operation. Never reuse an earlier grant.
+	if !s.revalidate(w, r) {
+		unlock()
+		return nil
+	}
 	return unlock
 }
 
-func (s *Server) prepareServer(w http.ResponseWriter, ctx context.Context, config *minecraft.MinecraftConfig) bool {
+func (s *Server) revalidate(w http.ResponseWriter, r *http.Request) bool {
+	if id, ok := s.access.identity(r); !ok || id != identity(r) {
+		writeError(w, http.StatusUnauthorized, "sign in to continue")
+		return false
+	}
+	return true
+}
+
+func (s *Server) prepareServer(w http.ResponseWriter, r *http.Request, config *minecraft.MinecraftConfig) bool {
 	if err := minecraft.SetupDirectories(config); err != nil {
 		if errors.Is(err, minecraft.ErrOutsideDataDir) {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -473,7 +532,7 @@ func (s *Server) prepareServer(w http.ResponseWriter, ctx context.Context, confi
 		}
 	}
 
-	return s.saveWithMods(w, ctx, config, len(config.Mods) > 0, true)
+	return s.saveWithMods(w, r, config, len(config.Mods) > 0, true)
 }
 
 func (s *Server) handleListServers(w http.ResponseWriter, r *http.Request) {
@@ -484,12 +543,12 @@ func (s *Server) handleListServers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, servers)
+	writeJSON(w, http.StatusOK, s.visibleServers(identity(r), servers))
 }
 
 func (s *Server) handleStopServer(w http.ResponseWriter, r *http.Request, worldName string) {
 	defer r.Body.Close()
-	unlock := s.lockProvisioning(w)
+	unlock := s.lockWorld(w, r, worldName, "stop")
 	if unlock == nil {
 		return
 	}
@@ -533,7 +592,7 @@ func (s *Server) handleLANDiscovery(w http.ResponseWriter, r *http.Request, worl
 		writeError(w, http.StatusBadRequest, "showInLanGames must be a boolean")
 		return
 	}
-	unlock := s.lockProvisioning(w)
+	unlock := s.lockWorld(w, r, worldName, "update")
 	if unlock == nil {
 		return
 	}
@@ -557,12 +616,15 @@ func (s *Server) handleLANDiscovery(w http.ResponseWriter, r *http.Request, worl
 
 func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request, worldName string) {
 	defer r.Body.Close()
-	unlock := s.lockProvisioning(w)
+	unlock := s.lockWorld(w, r, worldName, "start")
 	if unlock == nil {
 		return
 	}
 	defer unlock()
 
+	if !s.checkQuota(w, identity(r), &minecraft.MinecraftConfig{WorldName: worldName}, false, true) {
+		return
+	}
 	if err := minecraft.StartServerFromCompose(worldName); err != nil {
 		s.logger.Printf("failed to start server: %v", err)
 		if errors.Is(err, minecraft.ErrUnsafeCompose) || errors.Is(err, minecraft.ErrOutsideDataDir) {
@@ -589,7 +651,7 @@ func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request, world
 
 func (s *Server) handleDeleteServer(w http.ResponseWriter, r *http.Request, worldName string) {
 	defer r.Body.Close()
-	unlock := s.lockProvisioning(w)
+	unlock := s.lockWorld(w, r, worldName, "delete")
 	if unlock == nil {
 		return
 	}
@@ -630,12 +692,26 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	defer r.Body.Close()
 
 	var req UpdateServerRequest
-	uploads, ok := decodeServerForm(w, r, &req)
+	uploads, ok := s.decodeServerForm(w, r, worldName, &req)
 	if !ok {
 		return
 	}
 
-	unlock := s.lockProvisioning(w)
+	actions := []string{}
+	if req.Mods != nil || req.DisabledPrismMods != nil || len(uploads) > 0 {
+		actions = append(actions, "mods")
+	}
+	if req.Mods == nil && len(uploads) == 0 || req.MaxMemory != "" || req.MinMemory != "" || req.EnableRcon != nil || req.RconPort != "" || req.RconPassword != "" {
+		actions = append(actions, "update")
+	}
+	if req.EnableRcon != nil || req.RconPort != "" || req.RconPassword != "" {
+		actions = append(actions, "rcon")
+	}
+	if len(uploads) > 0 && !s.access.policy.For(identity(r).Role).Allows("upload") {
+		deny(w)
+		return
+	}
+	unlock := s.lockWorld(w, r, worldName, actions...)
 	if unlock == nil {
 		return
 	}
@@ -722,7 +798,10 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	if strings.TrimSpace(req.RconPassword) != "" {
 		cfg.RconPassword = req.RconPassword
 	}
-	if cfg.EnableRcon && (!meta.EnableRcon || cfg.RconPort != meta.RconPort) && !assignServerPorts(w, cfg) {
+	if !s.checkQuota(w, identity(r), cfg, false, false) {
+		return
+	}
+	if cfg.EnableRcon && (!meta.EnableRcon || cfg.RconPort != meta.RconPort) && !assignServerPorts(w, r, cfg) {
 		return
 	}
 	if req.Mods != nil {
@@ -761,12 +840,13 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	// exact existing Compose configuration for these edits.
 	modsOnly := req.Mods != nil &&
 		req.MaxMemory == "" && req.MinMemory == "" && req.EnableRcon == nil && req.RconPort == "" && req.RconPassword == ""
-	if !s.saveWithMods(w, r.Context(), cfg, req.Mods != nil, !modsOnly) {
+	if !s.saveWithMods(w, r, cfg, req.Mods != nil, !modsOnly) {
 		return
 	}
 	restorePrismMods = nil
 
 	updatedMeta, metaErr := minecraft.LoadServerMetadata(cfg.RootDir)
+	redact(updatedMeta)
 	if metaErr != nil {
 		s.logger.Printf("failed to reload metadata: %v", metaErr)
 	}
@@ -789,6 +869,11 @@ func (s *Server) handleRconCommand(w http.ResponseWriter, r *http.Request, world
 		return
 	}
 
+	unlock := s.lockWorld(w, r, worldName, "rcon")
+	if unlock == nil {
+		return
+	}
+	defer unlock()
 	meta, err := minecraft.LoadWorldMetadata(worldName)
 	if err != nil {
 		if errors.Is(err, minecraft.ErrOutsideDataDir) {
@@ -813,14 +898,28 @@ func (s *Server) handleRconCommand(w http.ResponseWriter, r *http.Request, world
 	if rconPort == "" {
 		rconPort = "25575"
 	}
-	rconPassword := strings.TrimSpace(meta.RconPassword)
-	if rconPassword == "" {
-		rconPassword = "minecraft"
+	if !minecraft.UsableRconPassword(meta.RconPassword) {
+		writeError(w, http.StatusConflict, "save the server settings and restart to rotate the RCON password")
+		return
 	}
-
-	resp, err := minecraft.SendRconCommand(s.rconHost, rconPort, rconPassword, payload.Command)
+	host := s.rconHost
+	if host == "container" {
+		endpoint, disconnect, err := minecraft.ConnectRconNetwork(r.Context(), worldName)
+		if err != nil {
+			s.logger.Printf("RCON network unavailable: %v", err)
+			writeError(w, http.StatusBadGateway, "private RCON network unavailable, save settings and restart the world")
+			return
+		}
+		defer disconnect()
+		host, rconPort = endpoint, "25575"
+	}
+	resp, err := minecraft.SendRconCommand(host, rconPort, meta.RconPassword, payload.Command)
 	if err != nil {
 		s.logger.Printf("rcon command failed: %v", err)
+		if identity(r).Role != auth.Admin {
+			writeError(w, http.StatusBadGateway, "RCON command failed")
+			return
+		}
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}

@@ -72,7 +72,7 @@ func modLimit() (int64, error) {
 
 // Multipart requests carry the same JSON config plus browser-selected files.
 // The HTTP server cleans up temporary multipart files after this request.
-func decodeServerForm(w http.ResponseWriter, r *http.Request, dest any) ([]mods.Spec, bool) {
+func (s *Server) decodeServerForm(w http.ResponseWriter, r *http.Request, world string, dest any) ([]mods.Spec, bool) {
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	// A third-party browser form can submit multipart data to a LAN address.
 	// Require a header that forces a CORS preflight on cross-origin requests.
@@ -86,6 +86,14 @@ func decodeServerForm(w http.ResponseWriter, r *http.Request, dest any) ([]mods.
 			return nil, false
 		}
 		return nil, true
+	}
+	// Reject unauthorized uploads before buffering multipart data. The save
+	// path checks the final action set again under the provisioning lock.
+	id := identity(r)
+	role := s.access.policy.For(id.Role)
+	if !role.Allows("upload") || world == "" && !role.Allows("mods.own") || world != "" && !s.canAct(id, world, "mods") {
+		deny(w)
+		return nil, false
 	}
 	limit, err := modLimit()
 	if err != nil {
@@ -125,9 +133,20 @@ func decodeServerForm(w http.ResponseWriter, r *http.Request, dest any) ([]mods.
 	return uploads, true
 }
 
-func (s *Server) saveWithMods(w http.ResponseWriter, ctx context.Context, cfg *minecraft.MinecraftConfig, changed bool, compose bool) bool {
+var errRevoked = errors.New("account revoked")
+
+func (s *Server) saveWithMods(w http.ResponseWriter, r *http.Request, cfg *minecraft.MinecraftConfig, changed bool, compose bool) bool {
 	var saveErr error
 	save := func() error {
+		// Recheck after potentially slow downloads before publishing files.
+		if !s.revalidate(w, r) {
+			return errRevoked
+		}
+		if cfg.StorageBudget != nil {
+			if _, err := minecraft.RemainingStorage(cfg.RootDir, *cfg.StorageBudget); err != nil {
+				return err
+			}
+		}
 		if compose {
 			saveErr = minecraft.GenerateComposeFile(cfg)
 			if saveErr != nil {
@@ -145,7 +164,7 @@ func (s *Server) saveWithMods(w http.ResponseWriter, ctx context.Context, cfg *m
 			return false
 		}
 		providers := map[string]mods.Provider{mods.SourceModrinth: s.catalog, mods.SourceLocal: mods.LocalProvider{}}
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 		defer cancel()
 		err = minecraft.ApplyMods(ctx, cfg, providers, limit, save)
 	} else {
@@ -153,6 +172,9 @@ func (s *Server) saveWithMods(w http.ResponseWriter, ctx context.Context, cfg *m
 	}
 	if err == nil {
 		return true
+	}
+	if errors.Is(err, errRevoked) {
+		return false
 	}
 	if saveErr != nil {
 		s.logger.Printf("failed to save configuration: %v", err)

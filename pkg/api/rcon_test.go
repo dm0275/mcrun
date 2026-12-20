@@ -55,7 +55,7 @@ func TestRconCommandReplies(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			server := NewServer("127.0.0.1", 0)
+			server := adminTestServer(t)
 			var logs bytes.Buffer
 			server.logger.SetOutput(&logs)
 			done := make(chan error, 1)

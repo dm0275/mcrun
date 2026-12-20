@@ -37,7 +37,7 @@ printf '%s\n' "$*" >> "$MCRUN_TEST_DOCKER_CALLS"
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	dockerCalls := filepath.Join(t.TempDir(), "docker-calls")
 	t.Setenv("MCRUN_TEST_DOCKER_CALLS", dockerCalls)
-	server := NewServer("127.0.0.1", 0)
+	server := adminTestServer(t)
 
 	post := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -239,7 +239,7 @@ case "$1" in
 esac
 `, 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	server := NewServer("127.0.0.1", 0)
+	server := adminTestServer(t)
 	archive := makePrismTestZIP(t, map[string]string{
 		"mmc-pack.json":                                   prismTestProfile("47.3.6"),
 		".minecraft/mods/a.jar":                           "mod",
@@ -309,7 +309,7 @@ esac
 
 func TestPrismUploadLimit(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
-	server := NewServer("127.0.0.1", 0)
+	server := adminTestServer(t)
 	for _, test := range []struct {
 		name          string
 		limit         string
@@ -340,7 +340,7 @@ func TestPrismUploadLimit(t *testing.T) {
 func TestPrismUploadRejectsInvalidArchives(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
 	t.Setenv("MCRUN_PRISM_MAX_UPLOAD_MIB", "")
-	server := NewServer("127.0.0.1", 0)
+	server := adminTestServer(t)
 	profile := prismTestProfile("47.3.6")
 	for _, test := range []struct {
 		name    string

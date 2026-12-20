@@ -2,7 +2,7 @@
 
 [Install MC Run](../README.md#deploy-a-published-image) · [Docker settings](docker-architecture.md) · [CLI and API](backend/README.md)
 
-Open [the local dashboard](http://127.0.0.1:8080) or use the address your administrator configured. Select a world in **Servers** to see its controls. **Refresh** reloads the list.
+Open [the local dashboard](http://127.0.0.1:8080) or use the address your administrator configured. Sign in with a [local account](authentication.md). Select a world in **Servers** to see its controls. **Refresh** reloads the list. Your role and assignments determine which worlds and controls appear. Creators and administrators can [share a world from the Access tab](authentication.md#roles-and-world-access).
 
 ## Create a world
 
@@ -10,7 +10,7 @@ Open [the local dashboard](http://127.0.0.1:8080) or use the address your admini
 2. Enter a unique **World name** such as `pine-valley`. Start with a letter or digit. Use letters, numbers, dots, underscores or hyphens. The name `cache` is reserved.
 3. Choose **Vanilla** for an unmodded server, or **Forge** or **Fabric** for mods. Leave **Version** blank to use the server type's default.
 4. Leave **Game port** on **Auto** unless you need a specific port. MC Run reserves assigned ports even when a world is stopped.
-5. Uncheck **Enable RCON** unless you need console commands. If you leave it enabled, replace the default password and restrict the RCON port to trusted administrators.
+5. Leave **Enable RCON** off unless you need console commands. Leave the password blank to generate a unique password on first enable or keep the existing custom password when editing. See [upgrading RCON worlds](docker-architecture.md#upgrade-rcon-worlds).
 6. Select **Create server**. The first start may take longer while Docker downloads the image. Open **Logs** to check startup progress.
 
 ## Join a game
@@ -27,7 +27,7 @@ For a Forge 1.20.1 server, open **Overview** or **Mods**. This works with existi
 
 1. Check the game address in **Overview**. Set `MCRUN_GAME_HOST` to a hostname players can reach if you use a proxy or manage the server from localhost.
 2. Optionally, open **Choose pack mods**. Uncheck any JARs players should skip, then select **Save pack settings**. This affects future downloads only. The server keeps running with its own mods.
-3. Select **Download Prism pack**. Share the ZIP with players and keep access to the management dashboard restricted to administrators.
+3. Select **Download Prism pack**. Share the ZIP directly or assign players to this world so they can download it themselves.
 4. In Prism Launcher, choose **Add Instance → Import**, select the ZIP and launch the instance. In Minecraft, open **Multiplayer** and select the saved server. LAN discovery can stay off.
 
 MC Run checks the server container for its Forge build when the server starts and when you download a pack. **Overview** shows the last detected build. If the container is gone, MC Run uses the last detected build or, for a server with no saved build, checks the local Docker image. If detection fails, check Docker, start the server and try the download again.
@@ -87,4 +87,4 @@ Administrators can [adjust upload limits](docker-architecture.md#upload-settings
 
 Copy any startup errors before stopping or restarting the world. MC Run removes the container when it stops a server. Check logs for player chat and IP addresses before sharing them.
 
-To send a command, enable RCON in **Edit server config → Server settings**, set a strong password, save and restart. Open **Console**, enter a command such as `list` and choose **Send command**. Restrict access to the RCON port to trusted administrators.
+To send a command, enable RCON in **Edit server config → Server settings**, save and restart. MC Run generates a password if needed. Open **Console**, enter a command such as `list` and choose **Send command**. Restrict access to the RCON port to trusted administrators.

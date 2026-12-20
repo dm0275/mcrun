@@ -23,7 +23,7 @@ case "$1" in
 esac
 `, 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	server := NewServer("127.0.0.1", 0)
+	server := adminTestServer(t)
 	request := func(path, body string, status int) string {
 		t.Helper()
 		res := prismTestRequest(server, http.MethodPost, path, "application/json", []byte(body))
@@ -46,7 +46,7 @@ esac
 			t.Fatal(err)
 		}
 		if !strings.Contains(string(compose), `"`+game+`:25565"`) ||
-			(rcon != "" && !strings.Contains(string(compose), `"`+rcon+`:25575"`)) {
+			(rcon != "" && !strings.Contains(string(compose), `"127.0.0.1:`+rcon+`:25575"`)) {
 			t.Fatalf("assigned ports missing from %s Compose file", world)
 		}
 	}
@@ -59,7 +59,7 @@ esac
 		t.Fatal(err)
 	}
 	writePrismTestFile(t, filepath.Join(home, "docker-compose-legacy.yaml"), "services:\n  legacy:\n    ports:\n      - '25592:25565'\n", 0o644)
-	server = NewServer("127.0.0.1", 0)
+	server = adminTestServer(t)
 	request("/servers", `{"worldName":"bravo","port":"25576","enableRcon":true}`, http.StatusCreated)
 	checkPorts("bravo", "25576", "25578")
 	request("/servers", `{"worldName":"charlie","enableRcon":true,"rconPort":"25566"}`, http.StatusCreated)
@@ -84,7 +84,7 @@ esac
 	responses := make(chan *httptest.ResponseRecorder, 2)
 	for _, world := range []string{"delta", "echo"} {
 		go func(world string) {
-			other := NewServer("127.0.0.1", 0)
+			other := adminTestServer(t)
 			body := []byte(`{"worldName":"` + world + `"}`)
 			responses <- prismTestRequest(other, http.MethodPost, "/servers", "application/json", body)
 		}(world)

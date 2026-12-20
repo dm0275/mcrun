@@ -56,7 +56,7 @@ printf 'MC_SERVER_TYPE=forge\nMC_VERSION=%s\nFORGE_VERSION=%s\n' "$TEST_MC_VERSI
 	if err := minecraft.SaveServerMetadata(cfg); err != nil {
 		t.Fatal(err)
 	}
-	return NewServer("127.0.0.1", 0), cfg
+	return adminTestServer(t), cfg
 }
 
 const packURL = "/servers/alpine/prism-pack"
