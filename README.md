@@ -2,11 +2,25 @@
 
 MC Run manages **Vanilla, Forge and Fabric** Minecraft Java servers in Docker. Use the web dashboard to create worlds, import Prism Launcher packs, manage mods and read logs. The [CLI and HTTP API](docs/backend/README.md) let you manage the same worlds from a terminal or script.
 
-[Quick start](#deploy-a-published-image) · [Dashboard guide](docs/user-guide.md) · [Developer and deployment guides](#guides)
+[Quick start](#local-admin-sign-in) · [Dashboard guide](docs/user-guide.md) · [Developer and deployment guides](#guides)
 
 ![MC Run dashboard showing three sample worlds and the connection address for a Forge server](docs/images/dashboard.png)
 
+## Local admin sign-in
+
+The current source requires a local administrator. From the repository root on the Docker host, build the dashboard and create your account.
+
+```bash
+make rebuild
+docker compose exec mcrun mcrun admin set admin
+```
+
+Sign in at [the local dashboard](http://127.0.0.1:8080). For remote access, use HTTPS. See [account setup, recovery and upgrades](docs/authentication.md).
+
 ## Deploy a published image
+
+> [!WARNING]
+> The older example image below and releases through v0.11.1 do not include local authentication. Use the source build above for admin sign-in.
 
 Install Git, Make and [Docker](https://docs.docker.com/get-docker/) with Compose 2.24.4 or newer. Run these commands on the Docker host. The clone provides the Makefile and Compose files. `make deploy` pulls the [published dashboard image](https://hub.docker.com/r/dm0275/mcrun/tags) without compiling the application.
 

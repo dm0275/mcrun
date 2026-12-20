@@ -42,7 +42,7 @@ trap 'exit 143' TERM
 
 set -m
 echo "Starting API on http://${API_HOST}:${API_PORT}"
-go run . api --host "${API_HOST}" --port "${API_PORT}" &
+go run -mod=readonly . api --host "${API_HOST}" --port "${API_PORT}" &
 API_PID=$!
 
 echo "Starting UI on http://127.0.0.1:5173"

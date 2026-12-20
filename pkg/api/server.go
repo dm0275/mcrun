@@ -23,6 +23,7 @@ import (
 
 // Server exposes an HTTP API for provisioning Minecraft servers via mcrun.
 type Server struct {
+	access           *accessControl
 	catalog          *modrinth.Client
 	addr             string
 	rconHost         string
@@ -73,7 +74,12 @@ func newServer(host string, port int, ui fs.FS) *Server {
 	if rconHost == "" {
 		rconHost = "127.0.0.1"
 	}
+	dir, err := minecraft.McRunHomeDir()
+	if err != nil {
+		log.Printf("Cannot load administrator directory, sign-in unavailable: %v", err)
+	}
 	s := &Server{
+		access:        newAccessControl(dir),
 		catalog:       modrinth.New(),
 		addr:          addr,
 		rconHost:      rconHost,
@@ -84,6 +90,9 @@ func newServer(host string, port int, ui fs.FS) *Server {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.handleHealth)
+	mux.HandleFunc("/auth/login", s.access.login)
+	mux.HandleFunc("/auth/session", s.access.session)
+	mux.HandleFunc("/auth/logout", s.access.logout)
 	mux.HandleFunc("/capabilities", s.handleCapabilities)
 	mux.HandleFunc("/lan-worlds", s.handleLANWorlds)
 	mux.HandleFunc("/mods/modrinth/", s.handleModrinth)
@@ -92,14 +101,15 @@ func newServer(host string, port int, ui fs.FS) *Server {
 	mux.HandleFunc("/imports/prism", s.handlePrismUpload)
 	mux.HandleFunc("/imports/prism/", s.handlePrismDiscard)
 
-	var handler http.Handler = mux
+	apiHandler := s.access.protect(mux)
+	handler := apiHandler
 	if ui != nil {
 		web := http.NewServeMux()
-		web.Handle("/api/", http.StripPrefix("/api", mux))
+		web.Handle("/api/", http.StripPrefix("/api", apiHandler))
 		static := http.FileServer(http.FS(ui))
 		web.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			if _, pattern := mux.Handler(r); pattern != "" {
-				mux.ServeHTTP(w, r)
+				apiHandler.ServeHTTP(w, r)
 				return
 			}
 			static.ServeHTTP(w, r)
@@ -108,8 +118,9 @@ func newServer(host string, port int, ui fs.FS) *Server {
 	}
 
 	s.httpServer = &http.Server{
-		Addr:    addr,
-		Handler: s.logRequests(handler),
+		Addr:              addr,
+		ReadHeaderTimeout: 10 * time.Second,
+		Handler:           s.logRequests(handler),
 	}
 
 	return s
@@ -123,6 +134,9 @@ func (s *Server) Addr() string {
 // Start begins serving requests. If the provided context is cancelled the server
 // attempts a graceful shutdown.
 func (s *Server) Start(ctx context.Context) error {
+	if err := s.access.startAnnouncerAccess(); err != nil {
+		return fmt.Errorf("prepare LAN inventory access: %w", err)
+	}
 	startupCtx := ctx
 	if startupCtx == nil {
 		startupCtx = context.Background()
@@ -167,6 +181,8 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		start := time.Now()
 		next.ServeHTTP(w, r)
 		s.logger.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start))
@@ -484,6 +500,11 @@ func (s *Server) handleListServers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for _, server := range servers {
+		if server.Metadata != nil {
+			server.Metadata.RconPassword = ""
+		}
+	}
 	writeJSON(w, http.StatusOK, servers)
 }
 
@@ -767,6 +788,9 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	restorePrismMods = nil
 
 	updatedMeta, metaErr := minecraft.LoadServerMetadata(cfg.RootDir)
+	if updatedMeta != nil {
+		updatedMeta.RconPassword = ""
+	}
 	if metaErr != nil {
 		s.logger.Printf("failed to reload metadata: %v", metaErr)
 	}

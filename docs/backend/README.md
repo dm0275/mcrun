@@ -7,7 +7,8 @@ One Go binary provides the CLI and HTTP API. Both use the same world inventory a
 | Directory | Responsibility |
 | --- | --- |
 | [cmd/](../../cmd/) | CLI commands and flags |
-| [pkg/api/](../../pkg/api/) | HTTP handlers, dashboard hosting and uploads |
+| [pkg/api/](../../pkg/api/) | HTTP handlers, sessions, dashboard hosting and uploads |
+| [pkg/auth/](../../pkg/auth/) | Local credentials and account identities |
 | [pkg/minecraft/](../../pkg/minecraft/) | World inventory, Compose files, ports and server lifecycle |
 | [pkg/mods/](../../pkg/mods/) | Mod metadata and providers |
 
@@ -36,9 +37,10 @@ The list includes runtime state, type, version, mod count, Compose status and pa
 
 ## Run the API
 
-Bind the standalone service to loopback. Anyone with API access can manage servers on the Docker host.
+Bind the standalone service to loopback. [Create an administrator](../authentication.md) before the first sign-in. The setup command also resets existing passwords.
 
 ```bash
+./mcrun admin set admin  # only for setup or password reset
 ./mcrun api --host 127.0.0.1 --port 8080
 ```
 
@@ -49,16 +51,31 @@ To serve the [built frontend](../../ui/README.md#build-and-test) from the same p
 Set `API` in a second terminal. Use the first URL for the standalone service. For the dashboard, use the second URL with your configured host and web port.
 
 ```bash
-API=http://127.0.0.1:8080
-# API=http://127.0.0.1:8080/api
+API=http://localhost:8080
+# API=http://localhost:8080/api
 curl "$API/healthz"
 ```
 
-A healthy API returns `{"status":"ok"}`. The [router](../../pkg/api/server.go) uses the following paths relative to `API`. Replace `{world}` with the world name.
+A healthy API returns `{"status":"ok"}`. Sign in once and use the cookie jar for the following examples. This command prompts for the password without putting it in shell history. Use localhost or HTTPS for secure cookies.
+
+```bash
+cookies=$(mktemp)
+trap 'rm -f "$cookies"' EXIT
+python3 -c 'import getpass,json; print(json.dumps(dict(username="admin",password=getpass.getpass())))' |
+  curl -fsS -c "$cookies" --json @- "$API/auth/login"
+curl -fsS -b "$cookies" "$API/auth/session"
+```
+
+Sign out with `curl -b "$cookies" -X POST "$API/auth/logout"`. Missing, revoked and expired sessions return HTTP 401 on management routes. A signed-in user without admin privileges receives 403. Sign-in throttling returns 429. RCON passwords are write-only in the API. Omit `rconPassword` to retain an existing password on update.
+
+The [router](../../pkg/api/server.go) uses the following paths relative to `API`. Replace `{world}` with the world name.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/healthz` | Check liveness |
+| POST | `/auth/login` | Send JSON with `username` and `password` and receive a session cookie |
+| GET | `/auth/session` | Read the current issuer, subject and role |
+| POST | `/auth/logout` | Revoke the current session and clear its cookie |
 | GET | `/capabilities` | Read LAN discovery support and game host |
 | GET | `/servers` | List saved worlds |
 | POST | `/servers` | Provision and start a world |
@@ -86,7 +103,7 @@ Only `worldName` is required. `type` defaults to `vanilla`. Use `forge` or `fabr
 For new worlds, omit `port` or `rconPort` or pass `"auto"` to choose the first available TCP port starting at `25565` for gameplay and `25575` for RCON. Auto skips saved assignments and TCP ports published by running Docker containers. RCON gets a port when enabled. Pass a numeric port string to choose a specific port. The dashboard defaults to **Auto** for both fields, and ports assigned to worlds stay reserved when they stop.
 
 ```bash
-curl -X POST "$API/servers" \
+curl -b "$cookies" -X POST "$API/servers" \
   -H 'Content-Type: application/json' \
   -d '{
         "worldName": "my-forge-world",
@@ -115,7 +132,7 @@ Invalid input, including an already reserved port, returns `400`. A port conflic
 The inventory includes provisioned servers under `MCRUN_DIR` (defaults to `~/.mcrun`). A server is listed when its directory has server metadata or a corresponding saved Compose file. Add exact directory names to `$MCRUN_DIR/.mcrunignore`, one per line, to hide them from the dashboard and `mcrun servers list`. Blank lines and lines starting with `#` are skipped. Hidden servers keep their assigned ports.
 
 ```bash
-curl "$API/servers"
+curl -b "$cookies" "$API/servers"
 ```
 
 Example response with selected fields for a modded world.
@@ -152,7 +169,7 @@ Example response with selected fields for a modded world.
 The API returns the current Minecraft container's output as plain text. The optional `tail` parameter accepts integers from 1 to 1,000 and defaults to 200. If the output exceeds 512 KiB, the response keeps the newest bytes and includes `X-Logs-Truncated: true`.
 
 ```bash
-curl "$API/servers/my-forge-world/logs?tail=200"
+curl -b "$cookies" "$API/servers/my-forge-world/logs?tail=200"
 ```
 
 An exited container can still show startup errors. Stopping a server through mcrun removes its container, and mcrun keeps no log history across stops or restarts. The API returns `204` when the world has no matching container, `404` for unknown or hidden worlds, `400` for invalid line counts, and `503` if Docker cannot read the logs.
@@ -160,8 +177,8 @@ An exited container can still show startup errors. Stopping a server through mcr
 ### Stop and start a saved world
 
 ```bash
-curl -X POST "$API/servers/my-forge-world/stop"
-curl -X POST "$API/servers/my-forge-world/start"
+curl -b "$cookies" -X POST "$API/servers/my-forge-world/stop"
+curl -b "$cookies" -X POST "$API/servers/my-forge-world/start"
 ```
 
 Both return `202` with `worldName` and a `status` of `stopping` or `starting`. A missing Compose file returns `404`. Check the logs for game readiness after starting.
@@ -171,7 +188,7 @@ Both return `202` with `worldName` and a `status` of `stopping` or `starting`. A
 Send only the settings you want to change. Use the latest `metadata.updatedAt` as `expectedUpdatedAt` to detect concurrent edits. If the API returns `409` for a stale update, reload the inventory and review the changes before retrying.
 
 ```bash
-curl -X PATCH "$API/servers/my-forge-world" \
+curl -b "$cookies" -X PATCH "$API/servers/my-forge-world" \
   -H 'Content-Type: application/json' \
   -d '{"maxMemory":"6G"}'
 ```
@@ -192,7 +209,7 @@ Restart the world to apply saved settings.
 Download a [player pack](../user-guide.md#share-a-prism-player-pack) for a server with a published game port. The saved multiplayer address uses `MCRUN_GAME_HOST` or the HTTP request hostname and the published TCP port mapped to 25565. If a proxy rewrites the Host header, configure `MCRUN_GAME_HOST` explicitly.
 
 ```bash
-curl -f "$API/servers/my-forge-world/prism-pack" -o my-forge-world-prism.zip
+curl -b "$cookies" -f "$API/servers/my-forge-world/prism-pack" -o my-forge-world-prism.zip
 ```
 
 The upload preview includes `imageForgeVersion` when the local image can be inspected. Server metadata keeps the imported `prismForgeVersion` separate from `loaderVersion`, the last Forge build detected in the server container. Detection leaves the settings revision unchanged. Downloads prefer the container, then the saved build, then the local image if the container and saved build are unavailable. An incompatible container or an unresolved build returns HTTP 422. MC Run never substitutes the requested client build.
@@ -208,7 +225,7 @@ The API stages up to two temporary archives at once and removes each after trans
 **This permanently removes the entire world directory and generated Compose file.** Back up any data you need first. The API attempts to stop the server before removal.
 
 ```bash
-curl -X DELETE "$API/servers/my-forge-world"
+curl -b "$cookies" -X DELETE "$API/servers/my-forge-world"
 ```
 
 Success returns `202` with `{"status":"deleted","worldName":"my-forge-world"}`. A missing directory returns `404`. A failed stop or deletion returns `500`.
@@ -221,7 +238,7 @@ Keep `MCRUN_DIR`, each server's top-level directory, Compose files, metadata and
 
 Keep Compose files and `metadata.json` as regular files. Updates reject symbolic links and preserve the permission bits of existing regular files. Shared bind sources can still use links that resolve under `MCRUN_DIR`.
 
-The configured Go toolchain uses [directory-relative filesystem operations](https://pkg.go.dev/os#Root) for Compose and metadata updates, directory creation, ZIP extraction, mount publication and managed JAR moves. Builds with Go versions before 1.25 use path checks that require stable directories during these operations. A failed mod rollback can leave a `.managed-mods-*` recovery directory in the server directory. Check the reported path and compare its files with the active and disabled mods before cleaning it up.
+The configured Go toolchain uses [directory-relative filesystem operations](https://pkg.go.dev/os#Root) for Compose and metadata updates, directory creation, ZIP extraction, mount publication and managed JAR moves. The authentication dependencies require Go 1.26 or newer. A failed mod rollback can leave a `.managed-mods-*` recovery directory in the server directory. Check the reported path and compare its files with the active and disabled mods before cleaning it up.
 
 ## Test the backend
 

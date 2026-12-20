@@ -8,12 +8,14 @@ services:
       MCRUN_DIR: ${MCRUN_DIR:-${HOME}/.mcrun}
       MCRUN_RCON_HOST: ${MCRUN_RCON_HOST:-host.docker.internal}
       MCRUN_GAME_HOST: ${MCRUN_GAME_HOST:-}
+      MCRUN_LAN_TOKEN_FILE: /run/mcrun-lan/token
       MCRUN_LAN_DISCOVERY: ${MCRUN_LAN_DISCOVERY:-off}
       MCRUN_MOD_MAX_UPLOAD_MIB: ${MCRUN_MOD_MAX_UPLOAD_MIB:-128}
       MCRUN_PRISM_MAX_UPLOAD_MIB: ${MCRUN_PRISM_MAX_UPLOAD_MIB:-2048}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
+      - lan-token:/run/mcrun-lan
       - type: bind
         source: ${MCRUN_DOCKER_SOCKET:-/var/run/docker.sock}
         target: /var/run/docker.sock
@@ -32,12 +34,18 @@ services:
     restart: unless-stopped
     network_mode: host
     user: "65534:65534"
+    volumes:
+      - lan-token:/run/mcrun-lan:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     healthcheck:
       disable: true
     environment:
+      MCRUN_LAN_TOKEN_FILE: /run/mcrun-lan/token
       MCRUN_LAN_DISCOVERY: ${MCRUN_LAN_DISCOVERY:-off}
       MCRUN_LAN_IP: ${MCRUN_LAN_IP:-}
       MCRUN_LAN_INVENTORY_PORT: ${MCRUN_WEB_PORT:-8080}
+
+volumes:
+  lan-token:

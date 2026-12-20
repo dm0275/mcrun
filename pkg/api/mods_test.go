@@ -52,7 +52,7 @@ func TestModUploadRejectsBrowserForms(t *testing.T) {
 	r.Header.Set("Origin", "https://example.com")
 	r.Header.Set("Content-Type", "multipart/form-data")
 	w := httptest.NewRecorder()
-	NewServer("127.0.0.1", 0).httpServer.Handler.ServeHTTP(w, r)
+	adminTestServer(t).httpServer.Handler.ServeHTTP(w, r)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("unexpected response %d", w.Code)
 	}
@@ -64,7 +64,7 @@ func TestModManager(t *testing.T) {
 	t.Setenv("MCRUN_MOD_MAX_UPLOAD_MIB", "1")
 	writePrismTestFile(t, filepath.Join(bin, "docker"), "#!/bin/sh\nexit 0\n", 0755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	s := NewServer("127.0.0.1", 0)
+	s := adminTestServer(t)
 	const path = "/servers/test"
 	jar := func(n string) []byte { return makePrismTestZIP(t, map[string]string{"META-INF/mods.toml": n}) }
 	sendMods(t, s, "POST", "/servers", `{"type":"forge","worldName":"test","maxMemory":"5G"}`, map[string][]byte{"first.jar": jar("one"), "second.jar": jar("two")}, 201)
@@ -148,7 +148,7 @@ func TestDeferredCurseForgeAndRollback(t *testing.T) {
 	}
 	old := filepath.Join(cfg.ModsDir, "legacy.jar")
 	writePrismTestFile(t, old, "legacy", 0644)
-	s := NewServer("127.0.0.1", 0)
+	s := adminTestServer(t)
 	for _, disabled := range []bool{true, false} {
 		cfg.Mods[0].Disabled = disabled
 		body, err := json.Marshal(UpdateServerRequest{Mods: cfg.Mods})

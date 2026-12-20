@@ -577,3 +577,25 @@ body:has(.modal[open]) { overflow: hidden; }
 .pack-editor p, .pack-editor small { color: var(--muted); font-size: .86rem; }
 .pack-editor small { display: block; color: var(--warning); }
 .pack-editor [role='alert'] { color: var(--error); }
+
+.sign-in {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+.sign-in .app-shell { width: min(100%, 25rem); margin: 0; overflow: hidden; }
+.sign-in .world-header { min-height: 6.5rem; padding: 1.5rem; border: 0; border-bottom: 1px solid var(--line); }
+.sign-in .world-landscape { width: 66%; }
+.sign-in .app-title { font-size: 1.5rem; }
+.sign-in-body, .sign-in form { display: grid; gap: 1.1rem; }
+.sign-in-body { padding: 1.5rem; }
+.sign-in h2 { font: 700 1.15rem var(--mono); }
+.sign-in button { padding: .7rem; }
+.sign-in details { font-size: .85rem; color: var(--muted); }
+.sign-in summary { cursor: pointer; }
+.sign-in details p { margin-block: .6rem; }
+.sign-in details > code { display: block; padding: .6rem; background: var(--stone); overflow-wrap: anywhere; }
+.app-header { flex-wrap: wrap; }
+.app-header .app-title { margin-right: auto; }
+.account { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; font-size: .85rem; overflow-wrap: anywhere; }

@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"syscall"
@@ -45,11 +46,18 @@ func AdvertiseLANInventory(ctx context.Context, inventoryURL, bindIP string) err
 		<-ctx.Done()
 		return nil
 	}
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return announceLAN(ctx, bindIP, func(ctx context.Context) ([]LANWorld, error) {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, inventoryURL, nil)
 		if err != nil {
 			return nil, err
+		}
+		if path := os.Getenv("MCRUN_LAN_TOKEN_FILE"); path != "" {
+			token, err := os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			request.Header.Set("Authorization", "Bearer "+string(token))
 		}
 		response, err := client.Do(request)
 		if err != nil {

@@ -29,7 +29,7 @@ func TestAddServerMount(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := NewServer("127.0.0.1", 0)
+	server := adminTestServer(t)
 	add := func(path string, zip []byte, want int) {
 		t.Helper()
 		contentType := ""

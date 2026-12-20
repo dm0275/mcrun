@@ -25,6 +25,9 @@ func TestDashboardIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := server.access.local.SetAdmin("tester", testPassword); err != nil {
+		t.Fatal(err)
+	}
 	httpServer := httptest.NewServer(server.httpServer.Handler)
 	defer httpServer.Close()
 

@@ -55,9 +55,9 @@ const initialCreateState: CreateFormState = {
   seed: '',
   selection: initialMods(),
   showInLanGames: true,
-  enableRcon: true,
+  enableRcon: false,
   rconPort: '',
-  rconPassword: 'minecraft',
+  rconPassword: '',
 };
 
 const compareModNames = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare;
@@ -72,7 +72,7 @@ function togglePrismSelection(previous: Set<string>, item: string, checked: bool
   return selected;
 }
 
-export default function App() {
+export default function App({ account }: { account: React.ReactNode }) {
   const [createForm, setCreateForm] = useState<CreateFormState>(initialCreateState);
   const queryClient = useQueryClient();
   const [selectedWorld, setSelectedWorld] = useState('');
@@ -223,6 +223,7 @@ export default function App() {
           createMutation.reset();
           setShowCreate(true);
         }}>New server</button>
+        {account}
       </header>
 
       {showCreate && (
@@ -456,7 +457,9 @@ export default function App() {
                   type="password"
                   value={createForm.rconPassword}
                   onChange={(e) => setCreateForm({ ...createForm, rconPassword: e.target.value })}
-                  placeholder="minecraft"
+                  autoComplete="new-password"
+                  required={createForm.enableRcon}
+                  pattern=".*\S.*"
                   disabled={!createForm.enableRcon}
                 />
               </label>
@@ -1048,7 +1051,10 @@ function ServerWorkspace({
                         type="password"
                         value={editForm.rconPassword}
                         onChange={(e) => setEditForm((prev) => ({ ...prev, rconPassword: e.target.value }))}
-                        placeholder="minecraft"
+                        placeholder={meta?.enableRcon ? 'Leave blank to keep password' : ''}
+                        autoComplete="new-password"
+                        required={editForm.enableRcon && !meta?.enableRcon}
+                        pattern=".*\S.*"
                         disabled={!editForm.enableRcon}
                       />
                     </label>
@@ -1254,7 +1260,7 @@ const landscape = [
   'cccddcccececccedcccc',
 ].join('');
 
-function WorldLandscape() {
+export function WorldLandscape() {
   return <div className="world-landscape" aria-hidden="true">{[...landscape].map((tone, index) => <span key={index} data-tone={tone} />)}</div>;
 }
 
@@ -1337,7 +1343,7 @@ function buildEditFormState(meta?: ServerMetadata): EditFormState {
     maxMemory: (meta?.maxMemory || meta?.minMemory || '').trim(),
     enableRcon: meta?.enableRcon ?? false,
     rconPort: (meta?.rconPort || '').trim(),
-    rconPassword: (meta?.rconPassword || 'minecraft').trim(),
+    rconPassword: '',
   };
 }
 

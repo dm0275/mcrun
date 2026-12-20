@@ -2,7 +2,7 @@
 
 [Install MC Run](../README.md#deploy-a-published-image) · [Docker settings](docker-architecture.md) · [CLI and API](backend/README.md)
 
-Open [the local dashboard](http://127.0.0.1:8080) or use the address your administrator configured. Select a world in **Servers** to see its controls. **Refresh** reloads the list.
+Open [the local dashboard](http://127.0.0.1:8080) or use the address your administrator configured. Sign in with a [local administrator account](authentication.md). Select a world in **Servers** to see its controls. **Refresh** reloads the list.
 
 ## Create a world
 
@@ -10,7 +10,7 @@ Open [the local dashboard](http://127.0.0.1:8080) or use the address your admini
 2. Enter a unique **World name** such as `pine-valley`. Start with a letter or digit. Use letters, numbers, dots, underscores or hyphens. The name `cache` is reserved.
 3. Choose **Vanilla** for an unmodded server, or **Forge** or **Fabric** for mods. Leave **Version** blank to use the server type's default.
 4. Leave **Game port** on **Auto** unless you need a specific port. MC Run reserves assigned ports even when a world is stopped.
-5. Uncheck **Enable RCON** unless you need console commands. If you leave it enabled, replace the default password and restrict the RCON port to trusted administrators.
+5. Leave **Enable RCON** off unless you need console commands. To enable it, set a unique password and restrict the RCON port to trusted administrators. Leave the password field blank when editing to keep the saved password.
 6. Select **Create server**. The first start may take longer while Docker downloads the image. Open **Logs** to check startup progress.
 
 ## Join a game
