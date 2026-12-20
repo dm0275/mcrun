@@ -21,6 +21,19 @@ If the copied address starts with `localhost` or `127.0.0.1`, it works only on t
 
 With [LAN discovery](docker-architecture.md#lan-discovery-on-linux) enabled, toggle **Settings → Show in LAN Games** to show or hide the world while it runs.
 
+## Share a Prism player pack
+
+For a Forge 1.20.1 server, open **Overview** or **Mods**. This works with existing servers even if they were created without a Prism import.
+
+1. Check the game address in **Overview**. Set `MCRUN_GAME_HOST` to a hostname players can reach if you use a proxy or manage the server from localhost.
+2. Open **Choose pack mods**. Uncheck any JARs players should skip, then select **Save pack settings**. This affects future downloads only. The server keeps running with its own mods.
+3. Select **Download Prism pack**. Share the ZIP with players and keep access to the management dashboard restricted to administrators.
+4. In Prism Launcher, choose **Add Instance → Import**, select the ZIP and launch the instance. In Minecraft, open **Multiplayer** and select the saved server. LAN discovery can stay off.
+
+Each download includes the server address, Minecraft 1.20.1 and Forge 47.3.6 version settings, and selected active JARs, including manually installed files. MC Run reads regular JAR files directly under `mods/` and skips symbolic links and hard links. It leaves out saves, server configuration, credentials and disabled mods. After changing server mods, review the list again and share a fresh ZIP. Existing player instances do not update automatically.
+
+**Exclude suggested mods** unchecks mods that may be unnecessary on the client. MC Run defaults newly installed Modrinth projects marked as unsupported on clients to unchecked. A Forge compatibility hint alone leaves the mod checked for review. Detection is incomplete. Check dependencies, any required client files and redistribution permissions before sharing.
+
 ## Manage a world
 
 | To… | Choose |
@@ -48,7 +61,7 @@ Use **Disable** to keep a managed JAR outside the active `mods/` folder and **En
 ## Import a Prism Launcher instance
 
 1. In **New server**, select **Import Prism Launcher ZIP**. Choose a native Prism export that includes `mods/`. To continue a single-player world, also include its folder under `saves/`.
-2. If the export contains saves, use **Starting world** to choose one save by folder name or leave **Generate a new world** selected. MC Run lists folders with a nonempty `saves/<folder>/level.dat` under `minecraft/` or `.minecraft/`.
+2. If the export contains saves, open **Starting world** and choose **Import saved world — <folder name>** or leave **Generate a new world** selected. MC Run lists folders with a nonempty `saves/<folder>/level.dat` under `minecraft/` or `.minecraft/`.
 3. Review the bundled JARs and deselect client-only mods. Keep the mods your save needs.
 4. Under **Folders to mount**, review the directories directly under `minecraft/` or `.minecraft/`. The preview selects `config/`, `defaultconfigs/` and `kubejs/` when present. Each selected folder is copied and mounted at its original path.
 5. Enter a unique **World name** for the server and select **Create server**. MC Run copies only the selected save into the server's `world/` directory before startup. The save keeps its seed.

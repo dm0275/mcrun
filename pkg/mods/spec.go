@@ -26,9 +26,10 @@ type CurseForgeSpec struct {
 }
 
 type ModrinthSpec struct {
-	ProjectID string `json:"projectId"`
-	VersionID string `json:"versionId"`
-	Version   string `json:"version,omitempty"`
+	ClientSide string `json:"clientSide,omitempty"`
+	ProjectID  string `json:"projectId"`
+	VersionID  string `json:"versionId"`
+	Version    string `json:"version,omitempty"`
 }
 
 type Spec struct {

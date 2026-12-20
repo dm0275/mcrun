@@ -43,7 +43,7 @@ test('Prism uses only the selected save and keeps the server name independent', 
   await openDashboard(page, 201, { worldName: 'worldwar', status: 'starting' });
   await page.route('**/api/imports/prism', (route) => route.fulfill({ status: 201, json: {
     id: 'pack', minecraftVersion: '1.20.1', forgeVersion: '47.3.6',
-    worlds: ['Creative', 'My base'], mods: ['core.jar'], mountDirs: [],
+    worlds: ['Creative', 'New World'], mods: ['core.jar'], mountDirs: [],
   } }));
   const dialog = await fillCreateForm(page);
   const seed = dialog.getByLabel('Seed (optional)');
@@ -52,18 +52,21 @@ test('Prism uses only the selected save and keeps the server name independent', 
     name: 'pack.zip', mimeType: 'application/zip', buffer: Buffer.from('pack'),
   });
   const picker = dialog.getByRole('combobox', { name: 'Starting world' });
+  await expect(picker.getByRole('option')).toHaveText([
+    'Generate a new world', 'Import saved world — Creative', 'Import saved world — New World',
+  ]);
   await expect(picker).toHaveValue('');
   await picker.selectOption('Creative');
   await expect(seed).toBeHidden();
   await picker.selectOption('');
   await expect(seed).toHaveValue('123');
-  await picker.selectOption('My base');
+  await picker.selectOption({ label: 'Import saved world — New World' });
   const [request] = await Promise.all([
     page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/servers')),
     dialog.getByRole('button', { name: 'Create server' }).click(),
   ]);
   expect(request.postDataJSON()).toMatchObject({
-    worldName: 'worldwar', prismImportId: 'pack', prismWorld: 'My base', prismMods: ['core.jar'],
+    worldName: 'worldwar', prismImportId: 'pack', prismWorld: 'New World', prismMods: ['core.jar'],
   });
   expect(request.postDataJSON()).not.toHaveProperty('seed');
 });

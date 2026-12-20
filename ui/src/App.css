@@ -563,3 +563,17 @@ body:has(.modal[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .spinner-small { animation: none; }
 }
+
+.pack-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .8rem;
+  padding: 1rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.pack-editor .mod-list { max-height: 38vh; }
+.pack-editor > button { justify-self: start; }
+.pack-editor p, .pack-editor small { color: var(--muted); font-size: .86rem; }
+.pack-editor small { display: block; color: var(--warning); }
+.pack-editor [role='alert'] { color: var(--error); }

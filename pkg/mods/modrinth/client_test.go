@@ -46,7 +46,7 @@ func TestModrinth(t *testing.T) {
 			}
 			data = `{"hits":[{"project_id":"abc","title":"Example","project_type":"mod","server_side":"optional"},{"project_id":"xyz","project_type":"mod","server_side":"unsupported"}]}`
 		case "api.modrinth.com/v2/project/abc", "api.modrinth.com/v2/project/example":
-			data = `{"id":"abc","title":"Example","project_type":"mod","server_side":"optional"}`
+			data = `{"id":"abc","title":"Example","project_type":"mod","server_side":"optional","client_side":"unsupported"}`
 		case "api.modrinth.com/v2/project/abc/version":
 			data = "[" + version("fabric") + "," + version("forge") + "]"
 		case "api.modrinth.com/v2/version/pinned":
@@ -79,7 +79,7 @@ func TestModrinth(t *testing.T) {
 		return mods.Stage(a, filepath.Join(t.TempDir(), "staged"), target.Loader, 1<<20)
 	}
 	installed, err := fetch()
-	if err != nil || installed.FileName != "good.jar" || installed.Modrinth.Version != "4.2" || installed.Name != "Example" {
+	if err != nil || installed.FileName != "good.jar" || installed.Modrinth.Version != "4.2" || installed.Name != "Example" || installed.Modrinth.ClientSide != "unsupported" {
 		t.Fatalf("install: %+v %v", installed, err)
 	}
 	digest = strings.Repeat("0", 128)

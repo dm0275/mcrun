@@ -70,6 +70,9 @@ A healthy API returns `{"status":"ok"}`. The [router](../../pkg/api/server.go) u
 | POST | `/servers/{world}/rcon` | Send a command such as `{"command":"list"}` |
 | POST | `/servers/{world}/mounts?path=resourcepacks` | Mount a folder with an empty body or an `application/zip` archive |
 | PATCH | `/servers/{world}/lan-discovery` | Set `{"showInLanGames":true}` |
+| GET | `/servers/{world}/prism-pack` | Download the current Forge 1.20.1 player ZIP |
+| GET | `/servers/{world}/prism-pack/mods` | Read active JARs, inclusion choices, compatibility hints and `updatedAt` |
+| PATCH | `/servers/{world}/prism-pack/mods` | Save player pack exclusions without changing active mods |
 | GET | `/lan-worlds` | Read the LAN announcer inventory |
 | GET | `/mods/modrinth/search` | Search projects |
 | GET | `/mods/modrinth/versions` | Find compatible files |
@@ -183,6 +186,20 @@ Restart the world to apply saved settings.
 - On PATCH, omit `mods` to keep the managed selection and append uploads. If supplied, `mods` is the full desired managed list before new uploads. Bundled Prism toggles use `disabledPrismMods` separately.
 - For Prism, send a ZIP to `POST /imports/prism`. Use the preview ID as `prismImportId` in `POST /servers` with the selected `prismMods` and `prismMountDirs`. See [supported versions and limits](../user-guide.md#import-a-prism-launcher-instance).
 - To start from a save, set `prismWorld` to one exact folder name from the preview's `worlds` array. The server copies that save into `world/` and ignores `seed`. Omit `prismWorld` or pass an empty string to generate a fresh world. The required `worldName` independently names the new server.
+
+### Prism player packs
+
+Download a [player pack](../user-guide.md#share-a-prism-player-pack) for a server with a published game port. The saved multiplayer address uses `MCRUN_GAME_HOST` or the HTTP request hostname and the published TCP port mapped to 25565. If a proxy rewrites the Host header, configure `MCRUN_GAME_HOST` explicitly.
+
+```bash
+curl -f "$API/servers/my-forge-world/prism-pack" -o my-forge-world-prism.zip
+```
+
+Read `prism-pack/mods` and send its `updatedAt` as `expectedUpdatedAt` with the complete `excludedMods` array of active filenames. An empty array includes all active JARs. An outdated revision returns 409. The settings persist by filename across downloads and server restarts.
+
+The editor flags Modrinth `client_side=unsupported` as `serverOnly` when recorded at installation. It sets `clientOptional` if every mod in a JAR declares [Forge's IGNORE_SERVER_VERSION display test](https://docs.minecraftforge.net/en/1.20.1/concepts/sides/#writing-one-sided-mods). This is a compatibility hint. No JARs are executed to classify them.
+
+The API stages up to two temporary archives at once and removes each after transfer. Each ZIP is limited to 20,000 entries and 2 GiB of expanded data. Allow space in the API container's temporary directory.
 
 ### Delete a world
 

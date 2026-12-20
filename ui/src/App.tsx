@@ -1,5 +1,6 @@
 import { FormEvent, KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { Modal } from './Modal';
+import { PlayerPack } from './PlayerPack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ModManager, ModSelection, initialMods } from './ModManager';
 import {
@@ -289,7 +290,7 @@ export default function App() {
                     >
                       <option value="">Generate a new world</option>
                       {prism.worlds.map((world) => (
-                        <option key={world} value={world}>{world}</option>
+                        <option key={world} value={world}>Import saved world — {world}</option>
                       ))}
                     </select>
                   </label>
@@ -664,6 +665,7 @@ function ServerWorkspace({
   const meta: ServerMetadata | undefined = server.metadata;
   const addressHost = gameHost.includes(':') && !gameHost.startsWith('[') ? `[${gameHost}]` : gameHost;
   const gameAddress = server.gamePort ? `${addressHost}:${server.gamePort}` : undefined;
+  const supportsPack = gameAddress && meta?.type === 'forge' && meta.version === 'forge-1.20.1';
   const connectionHeading = useId();
   const lanMutation = useMutation({
     mutationFn: (enabled: boolean) => setLANDiscovery(server.worldName, enabled),
@@ -879,7 +881,8 @@ function ServerWorkspace({
                   ? <ServerAddress key={gameAddress} address={gameAddress} />
                   : <p>Game port unavailable.</p>}
               </section>
-              {meta?.prismForgeVersion && <p className="muted">Prism pack requests Forge {meta.prismForgeVersion}.</p>}
+              {supportsPack && <PlayerPack world={server.worldName} disabled={!!modDraft || editBusy} />}
+              {meta?.prismForgeVersion && <p className="muted">Original import requested Forge {meta.prismForgeVersion}.</p>}
             </>
           )}
           {section === 'Mods' && (meta ? (
@@ -910,6 +913,7 @@ function ServerWorkspace({
               )}
               {modDraft && updateError && <p role="alert" className="error">{updateError}</p>}
               {modsSaved && !pendingRestart && <p role="status" className="info">Mod changes saved.</p>}
+              {supportsPack && <PlayerPack world={server.worldName} disabled={!!modDraft || editBusy} />}
             </>
           ) : <p className="muted">Server metadata is required to manage mods.</p>)}
           {section === 'Folders' && (

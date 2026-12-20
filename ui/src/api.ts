@@ -157,6 +157,38 @@ export function getCapabilities() {
   return request<{ lanDiscovery: boolean; gameHost?: string }>('/capabilities');
 }
 
+export interface PackSelection {
+  updatedAt: string;
+  mods: { name: string; included: boolean; serverOnly?: boolean; clientOptional?: boolean }[];
+}
+
+function packPath(world: string) {
+  return `/servers/${encodeURIComponent(world)}/prism-pack`;
+}
+
+export async function downloadPrismPack(world: string) {
+  const response = await fetchAPI(packPath(world));
+  if (!response.headers.get('Content-Type')?.startsWith('application/zip')) {
+    throw new Error('The server did not return a Prism ZIP.');
+  }
+  const link = document.createElement('a');
+  link.download = `${world}-prism.zip`;
+  link.href = URL.createObjectURL(await response.blob());
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+export function getPackMods(world: string) {
+  return request<PackSelection>(packPath(world) + '/mods');
+}
+
+export function savePackMods(world: string, expectedUpdatedAt: string, excludedMods: string[]) {
+  return request<PackSelection>(packPath(world) + '/mods', {
+    method: 'PATCH',
+    body: JSON.stringify({ expectedUpdatedAt, excludedMods }),
+  });
+}
+
 export function setLANDiscovery(worldName: string, showInLanGames: boolean) {
   return request<{ showInLanGames: boolean }>(`/servers/${encodeURIComponent(worldName)}/lan-discovery`, {
     method: 'PATCH',
