@@ -14,7 +14,7 @@ docker compose exec mcrun mcrun admin set alex
 
 For a standalone binary, run `./mcrun admin set alex` with the same `MCRUN_DIR` and filesystem access as the API process. Use 1–32 lowercase letters, digits, underscores or hyphens, starting with a letter or digit. Enter a unique passphrase of at least 15 characters at the hidden prompt. Provisioning tools can pipe a single line to `admin set alex --password-stdin`. For Compose, use `exec -T` when piping.
 
-Open [the local dashboard](http://127.0.0.1:8080) or your HTTPS address and sign in. There is no default account or public registration. An installation with zero accounts stays locked until a host operator creates one. Existing worlds need no conversion. Update scripts to [sign in to the API](backend/README.md#http-api) before upgrading. The host CLI continues to use local filesystem and Docker permissions.
+Open [the local dashboard](http://127.0.0.1:8080) or your HTTPS address and sign in. There is no default account or public registration. An installation with zero accounts stays locked until a host operator creates one. Before restarting older worlds with RCON enabled, [update their console settings](docker-architecture.md#upgrade-rcon-worlds). Update scripts to [sign in to the API](backend/README.md#http-api) before upgrading. The host CLI continues to use local filesystem and Docker permissions.
 
 ## Roles and world access
 
@@ -47,7 +47,11 @@ docker compose exec mcrun mcrun account remove sam
 
 The first command preserves the password. The second prompts for a new password and sets the specified role. Both preserve the account's identity. The legacy `admin set` shortcut grants the admin role by default. Removing an account leaves its worlds on disk under administrator control. Recreating its username gives the replacement a new identity with no inherited ownership or assignments.
 
-Each change invalidates that user's sessions on the next request. **Sign out** ends the current session. Sessions expire after 12 hours or when the API restarts. MC Run limits sign-in attempts to 15 per minute across the instance, with at most two password checks running at once.
+Each change invalidates that user's sessions on the next request. **Sign out** ends the current session. Sessions expire after 12 hours or when the API restarts. After five failed sign-ins for one username, MC Run delays further attempts for that username by 30 seconds. Subsequent failures double the delay up to four minutes. A successful login or 15 minutes without another failure clears the count. The API allows two concurrent password checks across the instance. It rechecks the account after waiting for the provisioning lock and before saving downloaded mods.
+
+## Audit events
+
+The API logs sign-ins, sign-outs, writes and failed requests as structured events with the HTTP status, action, authenticated identity and applicable world or target account. For example, an access grant records the acting account, world and recipient. Audit events omit passwords, cookies, upload tokens and console command text. The host CLI logs successful account operations with the effective OS user ID on stderr. Capture the CLI output separately when you use Compose exec. Restrict access to these logs because they contain account and world names.
 
 ## Configure capabilities and quotas
 
@@ -73,7 +77,7 @@ operator:
 - Append `.own` or `.assigned` to `view`, `start`, `stop`, `logs`, `rcon`, `pack`, `update` and `mods`. World actions require visibility. `update` covers configuration, folders and LAN settings. Changing RCON settings also requires `rcon`. `mods` covers mod management and player pack configuration.
 - `access.own` manages assignments. `delete.own` allows permanent deletion. Neither permission accepts the assigned scope.
 
-Limits apply per owner, including when an operator starts a world. Hidden worlds still count. Zero disables an individual limit. The operator and player defaults have no quotas because they cannot provision worlds.
+Limits apply per owner, including when an operator starts a world. Hidden worlds still count. If saved world metadata is unreadable, inconsistent or missing alongside a Compose file, quota checks block provisioning, starts and edits for limited owners. An administrator should restore the affected metadata from backup. Zero disables an individual limit. The operator and player defaults have no quotas because they cannot provision worlds.
 
 | Field | Creator default | What it limits |
 | --- | ---: | --- |
@@ -91,7 +95,7 @@ Use whole numbers such as `3072M` or `3G` for heap settings. These checks govern
 - [SCS](https://github.com/alexedwards/scs) keeps sessions in memory in one Go process. The browser receives a host-only, Secure, HttpOnly, SameSite=Strict cookie. Keep the dashboard on a trusted hostname. Use HTTPS if your browser rejects secure cookies on loopback. Plain HTTP on a remote LAN address cannot be used for dashboard sign-in.
 - The login page, its static assets and `/healthz` are public. Both `/servers` and `/api/servers` and their subroutes require a session and the relevant permissions, including logs, Prism downloads and uploads. Go checks cross-origin browser writes. The API ignores forwarded user and group headers.
 - With Compose discovery enabled, a private volume shares a rotating token with the LAN announcer. The announcer can only read `GET /lan-worlds`. It has no access to password files or the Docker socket. Use the matching Compose files and image together.
-- Game ports and RCON have separate access controls. Restrict RCON at the network level and rotate old default passwords. The web API omits RCON passwords from responses. World metadata and the generated Compose files still contain them.
+- Game ports and RCON have separate access controls. MC Run generates a random RCON password when first enabled without a custom password and replaces the legacy default when saving settings. The web API omits RCON passwords from responses. Protect world metadata and generated Compose files, including backups, since they contain the credentials. See [RCON network settings](docker-architecture.md#upgrade-rcon-worlds).
 
 ## Future authentik integration
 

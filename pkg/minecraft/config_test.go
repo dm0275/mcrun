@@ -69,7 +69,6 @@ func TestNewMinecraftConfig(t *testing.T) {
 				ServerType:        "vanilla",
 				EnableRcon:        false,
 				RconPort:          "25575",
-				RconPassword:      "minecraft",
 			},
 		},
 	}
@@ -101,7 +100,6 @@ func TestNewMinecraftForgeConfig(t *testing.T) {
 				ServerType:        "forge",
 				EnableRcon:        false,
 				RconPort:          "25575",
-				RconPassword:      "minecraft",
 			},
 		},
 	}
@@ -133,7 +131,6 @@ func TestNewMinecraftFabricConfig(t *testing.T) {
 				ServerType:        "fabric",
 				EnableRcon:        false,
 				RconPort:          "25575",
-				RconPassword:      "minecraft",
 			},
 		},
 	}

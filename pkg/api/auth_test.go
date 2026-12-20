@@ -143,7 +143,9 @@ func TestLoginFailuresAndExpiry(t *testing.T) {
 	if res.Code != 401 {
 		t.Fatal("expired session accepted")
 	}
-	s.access.attempts = 15
+	for range 5 {
+		s.access.recordLogin("tester", false, time.Now())
+	}
 	if prismTestRequest(s, "POST", "/auth/login", "application/json", []byte(loginBody)).Code != 429 {
 		t.Fatal("missing login throttle")
 	}

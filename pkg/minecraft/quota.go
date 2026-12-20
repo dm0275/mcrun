@@ -12,7 +12,7 @@ var ErrStorageQuota = errors.New("world storage quota exceeded")
 
 // OwnedServers includes hidden worlds and never relies on the filtered dashboard inventory.
 func OwnedServers(owner auth.Principal) ([]ServerInfo, error) {
-	worlds, err := listServers(false)
+	worlds, err := readInventory(false, true)
 	if err != nil {
 		return nil, err
 	}

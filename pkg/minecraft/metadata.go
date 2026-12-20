@@ -2,7 +2,9 @@ package minecraft
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -69,6 +71,9 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 	}
 
 	if existing, err := LoadServerMetadata(cfg.RootDir); err == nil {
+		if existing.WorldName != cfg.WorldName {
+			return errors.New("cannot preserve ownership for mismatched world")
+		}
 		meta.CreatedAt = existing.CreatedAt
 		meta.Owner, meta.Assigned = existing.Owner, existing.Assigned
 		meta.PrismPackOverrides = existing.PrismPackOverrides
@@ -78,6 +83,8 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 		if meta.ShowInLANGames == nil {
 			meta.ShowInLANGames = existing.ShowInLANGames
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("cannot preserve world ownership: %w", err)
 	}
 
 	if err := saveMetadata(cfg.RootDir, meta); err != nil {

@@ -99,7 +99,7 @@ export default function App({ account, identity }: { account: React.ReactNode; i
     onSuccess: (preview, file) => {
       setPrismWorld('');
       setPrismMods(new Set(preview.mods));
-      setPrismMountDirs(new Set(preview.defaultMountDirs ?? []));
+      setPrismMountDirs(new Set(allowed('update.own') ? preview.defaultMountDirs ?? [] : []));
       setFolderFilter('');
       setCreateForm((prev) => ({
         ...prev,
@@ -331,7 +331,7 @@ export default function App({ account, identity }: { account: React.ReactNode; i
                     </label>
                   ))}
                 </div>
-                {prism.mountDirs.length > 0 && (
+                {allowed('update.own') && prism.mountDirs.length > 0 && (
                   <div className="mod-list-card" role="group" aria-label="Folders to mount">
                     <p className="mod-list-title">Folders to mount</p>
                     <p className="muted">Select top-level folders to copy and mount with their contents.</p>
@@ -472,7 +472,7 @@ export default function App({ account, identity }: { account: React.ReactNode; i
                   value={createForm.rconPassword}
                   onChange={(e) => setCreateForm({ ...createForm, rconPassword: e.target.value })}
                   autoComplete="new-password"
-                  required={createForm.enableRcon}
+                  placeholder="Generate automatically"
                   pattern=".*\S.*"
                   disabled={!createForm.enableRcon}
                 />
@@ -1079,9 +1079,8 @@ function ServerWorkspace({
                         type="password"
                         value={editForm.rconPassword}
                         onChange={(e) => setEditForm((prev) => ({ ...prev, rconPassword: e.target.value }))}
-                        placeholder={meta?.enableRcon ? 'Leave blank to keep password' : ''}
+                        placeholder={meta?.enableRcon ? 'Leave blank to keep password' : 'Generate automatically'}
                         autoComplete="new-password"
-                        required={editForm.enableRcon && !meta?.enableRcon}
                         pattern=".*\S.*"
                         disabled={!editForm.enableRcon}
                       />

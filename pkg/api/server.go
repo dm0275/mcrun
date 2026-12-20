@@ -102,7 +102,7 @@ func newServer(host string, port int, ui fs.FS) *Server {
 	mux.HandleFunc("/imports/prism", s.handlePrismUpload)
 	mux.HandleFunc("/imports/prism/", s.handlePrismDiscard)
 
-	apiHandler := s.access.protect(mux)
+	apiHandler := s.auditRequests(s.access.protect(mux))
 	handler := apiHandler
 	if ui != nil {
 		web := http.NewServeMux()
@@ -121,7 +121,7 @@ func newServer(host string, port int, ui fs.FS) *Server {
 	s.httpServer = &http.Server{
 		Addr:              addr,
 		ReadHeaderTimeout: 10 * time.Second,
-		Handler:           s.logRequests(handler),
+		Handler:           s.securityHeaders(handler),
 	}
 
 	return s
@@ -179,7 +179,7 @@ func (s *Server) Start(ctx context.Context) error {
 	return err
 }
 
-func (s *Server) logRequests(next http.Handler) http.Handler {
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && (r.URL.Path == "/lan-worlds" || r.URL.Path == "/api/lan-worlds") {
 			next.ServeHTTP(w, r)
@@ -187,9 +187,7 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		}
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		start := time.Now()
 		next.ServeHTTP(w, r)
-		s.logger.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start))
 	})
 }
 
@@ -290,6 +288,7 @@ func (s *Server) handleServerByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	audit(r).World = worldName
 	if len(parts) == 1 && r.Method == http.MethodPatch {
 		s.handleUpdateServer(w, r, worldName)
 		return
@@ -412,7 +411,8 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unlock := s.lockProvisioning(w)
+	audit(r).World = config.WorldName
+	unlock := s.lockProvisioning(w, r)
 	if unlock == nil {
 		return
 	}
@@ -449,10 +449,10 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 			config.RconPassword = meta.RconPassword
 		}
 	}
-	if !assignServerPorts(w, config) {
+	if !assignServerPorts(w, r, config) {
 		return
 	}
-	if !s.prepareServer(w, r.Context(), config) {
+	if !s.prepareServer(w, r, config) {
 		if config.Owner != nil && identity(r).Role != auth.Admin && config.RootDir != "" {
 			// The create check proved both names were free under this lock.
 			if err := minecraft.DeleteServerResources(config.WorldName); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -477,25 +477,43 @@ func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func assignServerPorts(w http.ResponseWriter, config *minecraft.MinecraftConfig) bool {
+func assignServerPorts(w http.ResponseWriter, r *http.Request, config *minecraft.MinecraftConfig) bool {
 	if err := minecraft.AssignServerPorts(config); err != nil {
+		if identity(r).Role != auth.Admin {
+			writeError(w, http.StatusBadRequest, "game or RCON port unavailable or invalid")
+			return false
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return false
 	}
 	return true
 }
 
-func (s *Server) lockProvisioning(w http.ResponseWriter) func() {
+func (s *Server) lockProvisioning(w http.ResponseWriter, r *http.Request) func() {
 	unlock, err := minecraft.LockProvisioning()
 	if err != nil {
 		s.logger.Printf("failed to lock server provisioning: %v", err)
 		writeError(w, http.StatusInternalServerError, "failed to prepare server configuration")
 		return nil
 	}
+	// Account roles and revisions can change while reading uploads or
+	// waiting for another world operation. Never reuse an earlier grant.
+	if !s.revalidate(w, r) {
+		unlock()
+		return nil
+	}
 	return unlock
 }
 
-func (s *Server) prepareServer(w http.ResponseWriter, ctx context.Context, config *minecraft.MinecraftConfig) bool {
+func (s *Server) revalidate(w http.ResponseWriter, r *http.Request) bool {
+	if id, ok := s.access.identity(r); !ok || id != identity(r) {
+		writeError(w, http.StatusUnauthorized, "sign in to continue")
+		return false
+	}
+	return true
+}
+
+func (s *Server) prepareServer(w http.ResponseWriter, r *http.Request, config *minecraft.MinecraftConfig) bool {
 	if err := minecraft.SetupDirectories(config); err != nil {
 		if errors.Is(err, minecraft.ErrOutsideDataDir) {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -514,7 +532,7 @@ func (s *Server) prepareServer(w http.ResponseWriter, ctx context.Context, confi
 		}
 	}
 
-	return s.saveWithMods(w, ctx, config, len(config.Mods) > 0, true)
+	return s.saveWithMods(w, r, config, len(config.Mods) > 0, true)
 }
 
 func (s *Server) handleListServers(w http.ResponseWriter, r *http.Request) {
@@ -783,11 +801,7 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	if !s.checkQuota(w, identity(r), cfg, false, false) {
 		return
 	}
-	if cfg.EnableRcon && !meta.EnableRcon && strings.TrimSpace(req.RconPassword) == "" && identity(r).Role != auth.Admin {
-		writeError(w, 400, "provide an RCON password")
-		return
-	}
-	if cfg.EnableRcon && (!meta.EnableRcon || cfg.RconPort != meta.RconPort) && !assignServerPorts(w, cfg) {
+	if cfg.EnableRcon && (!meta.EnableRcon || cfg.RconPort != meta.RconPort) && !assignServerPorts(w, r, cfg) {
 		return
 	}
 	if req.Mods != nil {
@@ -826,7 +840,7 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request, worl
 	// exact existing Compose configuration for these edits.
 	modsOnly := req.Mods != nil &&
 		req.MaxMemory == "" && req.MinMemory == "" && req.EnableRcon == nil && req.RconPort == "" && req.RconPassword == ""
-	if !s.saveWithMods(w, r.Context(), cfg, req.Mods != nil, !modsOnly) {
+	if !s.saveWithMods(w, r, cfg, req.Mods != nil, !modsOnly) {
 		return
 	}
 	restorePrismMods = nil
@@ -884,14 +898,28 @@ func (s *Server) handleRconCommand(w http.ResponseWriter, r *http.Request, world
 	if rconPort == "" {
 		rconPort = "25575"
 	}
-	rconPassword := strings.TrimSpace(meta.RconPassword)
-	if rconPassword == "" {
-		rconPassword = "minecraft"
+	if !minecraft.UsableRconPassword(meta.RconPassword) {
+		writeError(w, http.StatusConflict, "save the server settings and restart to rotate the RCON password")
+		return
 	}
-
-	resp, err := minecraft.SendRconCommand(s.rconHost, rconPort, rconPassword, payload.Command)
+	host := s.rconHost
+	if host == "container" {
+		endpoint, disconnect, err := minecraft.ConnectRconNetwork(r.Context(), worldName)
+		if err != nil {
+			s.logger.Printf("RCON network unavailable: %v", err)
+			writeError(w, http.StatusBadGateway, "private RCON network unavailable, save settings and restart the world")
+			return
+		}
+		defer disconnect()
+		host, rconPort = endpoint, "25575"
+	}
+	resp, err := minecraft.SendRconCommand(host, rconPort, meta.RconPassword, payload.Command)
 	if err != nil {
 		s.logger.Printf("rcon command failed: %v", err)
+		if identity(r).Role != auth.Admin {
+			writeError(w, http.StatusBadGateway, "RCON command failed")
+			return
+		}
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}

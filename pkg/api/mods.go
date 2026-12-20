@@ -133,9 +133,15 @@ func (s *Server) decodeServerForm(w http.ResponseWriter, r *http.Request, world 
 	return uploads, true
 }
 
-func (s *Server) saveWithMods(w http.ResponseWriter, ctx context.Context, cfg *minecraft.MinecraftConfig, changed bool, compose bool) bool {
+var errRevoked = errors.New("account revoked")
+
+func (s *Server) saveWithMods(w http.ResponseWriter, r *http.Request, cfg *minecraft.MinecraftConfig, changed bool, compose bool) bool {
 	var saveErr error
 	save := func() error {
+		// Recheck after potentially slow downloads before publishing files.
+		if !s.revalidate(w, r) {
+			return errRevoked
+		}
 		if cfg.StorageBudget != nil {
 			if _, err := minecraft.RemainingStorage(cfg.RootDir, *cfg.StorageBudget); err != nil {
 				return err
@@ -158,7 +164,7 @@ func (s *Server) saveWithMods(w http.ResponseWriter, ctx context.Context, cfg *m
 			return false
 		}
 		providers := map[string]mods.Provider{mods.SourceModrinth: s.catalog, mods.SourceLocal: mods.LocalProvider{}}
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 		defer cancel()
 		err = minecraft.ApplyMods(ctx, cfg, providers, limit, save)
 	} else {
@@ -166,6 +172,9 @@ func (s *Server) saveWithMods(w http.ResponseWriter, ctx context.Context, cfg *m
 	}
 	if err == nil {
 		return true
+	}
+	if errors.Is(err, errRevoked) {
+		return false
 	}
 	if saveErr != nil {
 		s.logger.Printf("failed to save configuration: %v", err)

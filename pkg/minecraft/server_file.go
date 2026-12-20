@@ -68,10 +68,11 @@ func writeServerFile(parent, name string, data []byte) error {
 }
 
 func replaceServerFile(dir serverFileDir, name string, data []byte) (err error) {
-	mode := os.FileMode(0o644)
+	// Both metadata and Compose can contain RCON credentials.
+	mode := os.FileMode(0o600)
 	info, err := serverFileInfo(dir, name)
 	if err == nil {
-		mode = info.Mode().Perm()
+		mode &= info.Mode().Perm()
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

@@ -24,6 +24,10 @@ func ListServers() ([]ServerInfo, error) {
 }
 
 func listServers(includeStatus bool) ([]ServerInfo, error) {
+	return readInventory(includeStatus, false)
+}
+
+func readInventory(includeStatus, requireOwnership bool) ([]ServerInfo, error) {
 	mcRunDir, err := McRunHomeDir()
 	if err != nil {
 		return nil, err
@@ -68,7 +72,16 @@ func listServers(includeStatus bool) ([]ServerInfo, error) {
 			}
 		}
 		if meta, err := loadServerMetadataInDataDir(mcRunDir, name); err == nil && meta.WorldName == name {
+			if owner := meta.Owner; requireOwnership && owner != nil && (owner.Issuer == "" || owner.Subject == "") {
+				return nil, errors.New("incomplete world ownership")
+			}
 			info.Metadata = meta
+		} else if requireOwnership {
+			// Plain directories are not worlds. A saved world with missing,
+			// unreadable or inconsistent metadata cannot safely be attributed.
+			if info.HasCompose || !errors.Is(err, os.ErrNotExist) {
+				return nil, errors.New("cannot establish world ownership")
+			}
 		}
 		if info.Metadata == nil && !info.HasCompose {
 			continue

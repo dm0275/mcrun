@@ -34,6 +34,11 @@ func validateResolvedCompose(data []byte, dataDir, worldName string) error {
 	}
 
 	var service struct {
+		Environment map[string]*string `json:"environment"`
+		Ports       []struct {
+			Target int    `json:"target"`
+			HostIP string `json:"host_ip"`
+		} `json:"ports"`
 		Image         string          `json:"image"`
 		Build         json.RawMessage `json:"build"`
 		Privileged    bool            `json:"privileged"`
@@ -53,6 +58,25 @@ func validateResolvedCompose(data []byte, dataDir, worldName string) error {
 		len(service.Devices) != 0 || len(service.DeviceRules) != 0 ||
 		service.ContainerName != worldName+"-minecraft" {
 		return fmt.Errorf("%w: expected a standard mcrun Minecraft container", ErrUnsafeCompose)
+	}
+	// Reject saved legacy publications before Compose can expose them again.
+	enabled := service.Environment["ENABLE_RCON"]
+	hasRcon := enabled != nil && strings.EqualFold(*enabled, "true")
+	for _, port := range service.Ports {
+		if port.Target != 25575 {
+			continue
+		}
+		hasRcon = true
+		bindIP, err := rconBindIP()
+		if err != nil || port.HostIP != bindIP {
+			return fmt.Errorf("%w: save the server settings again to restrict RCON access", ErrUnsafeCompose)
+		}
+	}
+	if hasRcon {
+		password := service.Environment["RCON_PASSWORD"]
+		if password == nil || !UsableRconPassword(*password) {
+			return fmt.Errorf("%w: save the server settings again to rotate the RCON password", ErrUnsafeCompose)
+		}
 	}
 	repository, tag, _ := strings.Cut(service.Image, ":")
 	if err := validateImage(repository, tag); err != nil {

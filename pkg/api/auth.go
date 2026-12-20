@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,8 +36,7 @@ type accessControl struct {
 	lanToken    string
 	logins      chan struct{}
 	mu          sync.Mutex
-	window      time.Time
-	attempts    int
+	failures    map[string]loginFailure
 }
 
 func newAccessControl(directory string) *accessControl {
@@ -53,6 +53,7 @@ func newAccessControl(directory string) *accessControl {
 		local:    auth.Local{Directory: directory},
 		sessions: sessions,
 		logins:   make(chan struct{}, 2),
+		failures: make(map[string]loginFailure),
 	}
 	a.directories = map[string]identityDirectory{auth.LocalIssuer: &a.local}
 	return a
@@ -85,7 +86,13 @@ func (a *accessControl) protect(next http.Handler) http.Handler {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		switch r.URL.Path {
-		case "/healthz", "/auth/login", "/auth/logout":
+		case "/auth/logout":
+			if id, ok := a.identity(r); ok {
+				audit(r).Actor = id.Principal
+			}
+			next.ServeHTTP(w, r)
+			return
+		case "/healthz", "/auth/login":
 			next.ServeHTTP(w, r)
 			return
 		case "/lan-worlds":
@@ -100,6 +107,7 @@ func (a *accessControl) protect(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "sign in to continue")
 			return
 		}
+		audit(r).Actor = id.Principal
 		if !a.allowRoute(id, r) {
 			writeError(w, http.StatusForbidden, "permission denied")
 			return
@@ -121,20 +129,48 @@ func (a *accessControl) identity(r *http.Request) (auth.Identity, bool) {
 	return id, dir != nil && auth.ValidRole(id.Role) && dir.Current(id, a.sessions.GetString(ctx, "revision"))
 }
 
-// Bound password hashing across the entire instance, including requests
-// behind a reverse proxy. Do not trust client-supplied forwarding headers.
-func (a *accessControl) allowLogin() bool {
+type loginFailure struct {
+	count int
+	last  time.Time
+	until time.Time
+}
+
+// Keep the global work bound separate from per-username backoff. Track
+// unknown users the same way, without trusting proxy-supplied addresses.
+func (a *accessControl) retryAfter(name string, now time.Time) time.Duration {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if time.Since(a.window) >= time.Minute {
-		a.window = time.Now()
-		a.attempts = 0
+	return a.failures[name].until.Sub(now)
+}
+
+func (a *accessControl) recordLogin(name string, ok bool, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if ok {
+		delete(a.failures, name)
+		return
 	}
-	if a.attempts >= 15 {
-		return false
+	const limit = 2048
+	f, found := a.failures[name]
+	if !found && len(a.failures) >= limit {
+		var oldest string
+		var first time.Time
+		for key, entry := range a.failures {
+			if first.IsZero() || entry.last.Before(first) {
+				oldest, first = key, entry.last
+			}
+		}
+		delete(a.failures, oldest)
 	}
-	a.attempts++
-	return true
+	if now.Sub(f.last) >= 15*time.Minute {
+		f.count = 0
+	}
+	f.last = now
+	f.count++
+	if f.count >= 5 {
+		f.until = now.Add(30 * time.Second << min(f.count-5, 3))
+	}
+	a.failures[name] = f
 }
 
 func (a *accessControl) login(w http.ResponseWriter, r *http.Request) {
@@ -157,6 +193,16 @@ func (a *accessControl) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid sign-in request")
 		return
 	}
+	key := input.Username
+	if !auth.ValidUsername(key) {
+		key = ""
+	}
+	audit(r).Target = key
+	if delay := a.retryAfter(key, time.Now()); delay > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(delay/time.Second)+1))
+		writeError(w, 429, "too many sign-in attempts, try again later")
+		return
+	}
 	select {
 	case a.logins <- struct{}{}:
 		defer func() { <-a.logins }()
@@ -164,16 +210,13 @@ func (a *accessControl) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 429, "sign-in busy, try again shortly")
 		return
 	}
-	if !a.allowLogin() {
-		w.Header().Set("Retry-After", "60")
-		writeError(w, 429, "too many sign-in attempts, try again in a minute")
-		return
-	}
 	id, revision, ok := a.local.Authenticate(input.Username, input.Password)
+	a.recordLogin(key, ok, time.Now())
 	if !ok {
 		writeError(w, 401, "incorrect username or password")
 		return
 	}
+	audit(r).Actor = id.Principal
 	a.startSession(w, r, id, revision)
 }
 

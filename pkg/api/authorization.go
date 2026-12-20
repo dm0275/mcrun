@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/dm0275/mcrun/pkg/auth"
 	"github.com/dm0275/mcrun/pkg/minecraft"
@@ -42,7 +41,7 @@ func (s *Server) canAct(id auth.Identity, world string, actions ...string) bool 
 // Check the same metadata that the action will operate on. In particular a
 // delete/recreate or a revoked assignment cannot race a queued request.
 func (s *Server) lockWorld(w http.ResponseWriter, r *http.Request, world string, actions ...string) func() {
-	unlock := s.lockProvisioning(w)
+	unlock := s.lockProvisioning(w, r)
 	if unlock == nil {
 		return nil
 	}
@@ -110,6 +109,9 @@ func (s *Server) handleAccess(w http.ResponseWriter, r *http.Request, world stri
 		writeError(w, 405, "method not allowed")
 		return
 	}
+	if auth.ValidUsername(change.Username) {
+		audit(r).Target = change.Username
+	}
 	unlock := s.lockWorld(w, r, world, "access")
 	if unlock == nil {
 		return
@@ -169,10 +171,6 @@ func (s *Server) authorizeCreate(w http.ResponseWriter, r *http.Request, cfg *mi
 			len(cfg.MountDirs) > 0 && !role.Allows("update.own") ||
 			cfg.EnableRcon && !role.Allows("rcon.own") {
 			deny(w)
-			return false
-		}
-		if cfg.EnableRcon && strings.TrimSpace(req.RconPassword) == "" {
-			writeError(w, 400, "provide an RCON password")
 			return false
 		}
 		for _, dir := range cfg.MountDirs {

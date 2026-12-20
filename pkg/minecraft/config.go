@@ -54,7 +54,6 @@ func NewMinecraftConfig() *MinecraftConfig {
 		ServerType:        "vanilla",
 		EnableRcon:        false,
 		RconPort:          "25575",
-		RconPassword:      "minecraft",
 	}
 }
 
@@ -71,7 +70,6 @@ func NewMinecraftForgeConfig() *MinecraftConfig {
 		ServerType:        "forge",
 		EnableRcon:        false,
 		RconPort:          "25575",
-		RconPassword:      "minecraft",
 	}
 }
 
@@ -88,7 +86,6 @@ func NewMinecraftFabricConfig() *MinecraftConfig {
 		ServerType:        "fabric",
 		EnableRcon:        false,
 		RconPort:          "25575",
-		RconPassword:      "minecraft",
 	}
 }
 

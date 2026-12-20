@@ -23,11 +23,15 @@ type Local struct {
 
 var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
+func ValidUsername(name string) bool {
+	return usernamePattern.MatchString(name)
+}
+
 func (l Local) path(username string) (string, error) {
 	if l.Directory == "" {
 		return "", errors.New("account directory is unavailable")
 	}
-	if !usernamePattern.MatchString(username) {
+	if !ValidUsername(username) {
 		return "", errors.New("use 1–32 lowercase letters, digits, underscores or hyphens, starting with a letter or digit")
 	}
 	// World names cannot start with a dot.

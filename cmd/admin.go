@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 
@@ -39,6 +40,7 @@ func newAccountCmd(name string) *cobra.Command {
 			if err := (auth.Local{Directory: dir}).SetAccount(args[0], password, role); err != nil {
 				return err
 			}
+			auditAccount("set", args[0], role)
 			cmd.Printf("Saved %s account %s. Sign in with the new password.\n", role, args[0])
 			return nil
 		},
@@ -54,7 +56,11 @@ func newAccountCmd(name string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return (auth.Local{Directory: dir}).ChangeRole(args[0], args[1])
+			if err := (auth.Local{Directory: dir}).ChangeRole(args[0], args[1]); err != nil {
+				return err
+			}
+			auditAccount("role", args[0], args[1])
+			return nil
 		},
 	}, &cobra.Command{
 		Use:   "remove USERNAME",
@@ -65,10 +71,18 @@ func newAccountCmd(name string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return (auth.Local{Directory: dir}).RemoveAccount(args[0])
+			if err := (auth.Local{Directory: dir}).RemoveAccount(args[0]); err != nil {
+				return err
+			}
+			auditAccount("remove", args[0], "")
+			return nil
 		},
 	})
 	return admin
+}
+
+func auditAccount(action, username, role string) {
+	slog.Info("account audit", "uid", os.Geteuid(), "action", action, "target", username, "role", role)
 }
 
 func readAdminPassword(cmd *cobra.Command, stdin bool) (string, error) {

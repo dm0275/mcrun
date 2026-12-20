@@ -6,7 +6,8 @@ services:
       - "127.0.0.1:${MCRUN_WEB_PORT:-8080}:8080"
     environment:
       MCRUN_DIR: ${MCRUN_DIR:-${HOME}/.mcrun}
-      MCRUN_RCON_HOST: ${MCRUN_RCON_HOST:-host.docker.internal}
+      MCRUN_RCON_HOST: ${MCRUN_RCON_HOST:-container}
+      MCRUN_RCON_BIND_IP: ${MCRUN_RCON_BIND_IP:-127.0.0.1}
       MCRUN_GAME_HOST: ${MCRUN_GAME_HOST:-}
       MCRUN_LAN_TOKEN_FILE: /run/mcrun-lan/token
       MCRUN_LAN_DISCOVERY: ${MCRUN_LAN_DISCOVERY:-off}

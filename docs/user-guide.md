@@ -10,7 +10,7 @@ Open [the local dashboard](http://127.0.0.1:8080) or use the address your admini
 2. Enter a unique **World name** such as `pine-valley`. Start with a letter or digit. Use letters, numbers, dots, underscores or hyphens. The name `cache` is reserved.
 3. Choose **Vanilla** for an unmodded server, or **Forge** or **Fabric** for mods. Leave **Version** blank to use the server type's default.
 4. Leave **Game port** on **Auto** unless you need a specific port. MC Run reserves assigned ports even when a world is stopped.
-5. Leave **Enable RCON** off unless you need console commands. To enable it, set a unique password and restrict the RCON port to trusted administrators. Leave the password field blank when editing to keep the saved password.
+5. Leave **Enable RCON** off unless you need console commands. Leave the password blank to generate a unique password on first enable or keep the existing custom password when editing. See [upgrading RCON worlds](docker-architecture.md#upgrade-rcon-worlds).
 6. Select **Create server**. The first start may take longer while Docker downloads the image. Open **Logs** to check startup progress.
 
 ## Join a game
@@ -87,4 +87,4 @@ Administrators can [adjust upload limits](docker-architecture.md#upload-settings
 
 Copy any startup errors before stopping or restarting the world. MC Run removes the container when it stops a server. Check logs for player chat and IP addresses before sharing them.
 
-To send a command, enable RCON in **Edit server config → Server settings**, set a strong password, save and restart. Open **Console**, enter a command such as `list` and choose **Send command**. Restrict access to the RCON port to trusted administrators.
+To send a command, enable RCON in **Edit server config → Server settings**, save and restart. MC Run generates a password if needed. Open **Console**, enter a command such as `list` and choose **Send command**. Restrict access to the RCON port to trusted administrators.

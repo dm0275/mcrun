@@ -13,7 +13,7 @@ func ConfigureCommonFlags(cmd *cobra.Command, mcconfig *minecraft.MinecraftConfi
 	cmd.Flags().StringVar(&mcconfig.Port, "port", "auto", "Server port or auto")
 	cmd.Flags().BoolVar(&mcconfig.EnableRcon, "enable-rcon", mcconfig.EnableRcon, "Enable RCON connections")
 	cmd.Flags().StringVar(&mcconfig.RconPort, "rcon-port", "auto", "RCON port or auto (used when RCON is enabled)")
-	cmd.Flags().StringVar(&mcconfig.RconPassword, "rcon-password", mcconfig.RconPassword, "RCON password (used when enable-rcon is true)")
+	cmd.Flags().StringVar(&mcconfig.RconPassword, "rcon-password", mcconfig.RconPassword, "RCON password (generated when omitted on first enable)")
 	cmd.Flags().StringVarP(&mcconfig.MinMemory, "min-memory", "", mcconfig.MinMemory, "Minimum memory limit")
 	cmd.Flags().StringVarP(&mcconfig.MaxMemory, "max-memory", "", mcconfig.MaxMemory, "Maximum memory limit")
 	cmd.Flags().StringVarP(&mcconfig.Seed, "seed", "", mcconfig.Seed, "Minecraft Seed")
@@ -40,5 +40,6 @@ func AssignStartPorts(cmd *cobra.Command, cfg *minecraft.MinecraftConfig, meta *
 			cfg.RconPassword = meta.RconPassword
 		}
 	}
+	cfg.EnsureRconPassword()
 	return minecraft.AssignServerPorts(cfg)
 }

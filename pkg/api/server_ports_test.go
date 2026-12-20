@@ -46,7 +46,7 @@ esac
 			t.Fatal(err)
 		}
 		if !strings.Contains(string(compose), `"`+game+`:25565"`) ||
-			(rcon != "" && !strings.Contains(string(compose), `"`+rcon+`:25575"`)) {
+			(rcon != "" && !strings.Contains(string(compose), `"127.0.0.1:`+rcon+`:25575"`)) {
 			t.Fatalf("assigned ports missing from %s Compose file", world)
 		}
 	}

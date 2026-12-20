@@ -66,7 +66,7 @@ python3 -c 'import getpass,json; print(json.dumps(dict(username="admin",password
 curl -fsS -b "$cookies" "$API/auth/session"
 ```
 
-Sign out with `curl -b "$cookies" -X POST "$API/auth/logout"`. Missing, revoked and expired sessions return HTTP 401 on management routes. A signed-in user missing a required permission receives 403. Quota violations return 422. See [roles and limits](../authentication.md#configure-capabilities-and-quotas). Sign-in throttling returns 429. RCON passwords are write-only in the API. Omit `rconPassword` to retain an existing password on update.
+Sign out with `curl -b "$cookies" -X POST "$API/auth/logout"`. Missing, revoked and expired sessions return HTTP 401 on management routes. A signed-in user missing a required permission receives 403. Quota violations return 422. See [roles and limits](../authentication.md#configure-capabilities-and-quotas). Sign-in throttling returns 429. RCON passwords are write-only in the API. Omit `rconPassword` to generate a password when enabling RCON or keep an existing custom password when updating. [Upgrade older RCON worlds](../docker-architecture.md#upgrade-rcon-worlds) before starting them.
 
 The [router](../../pkg/api/server.go) uses the following paths relative to `API`. Replace `{world}` with the world name.
 
@@ -237,7 +237,7 @@ Set `MCRUN_DIR` to the same absolute host path for the CLI and API. See [Docker 
 
 Keep `MCRUN_DIR`, each server's top-level directory, Compose files, metadata and temporary staging directories writable only by trusted host administrators and mcrun. Give game containers write access only to their configured bind sources. The provisioning lock coordinates the dashboard and CLI. It cannot prevent other processes from changing files inside mounts. Pause external writers during updates and restores, particularly for shared folders or managed JARs.
 
-Keep Compose files and `metadata.json` as regular files. Updates reject symbolic links and preserve the permission bits of existing regular files. Shared bind sources can still use links that resolve under `MCRUN_DIR`.
+Keep Compose files and `metadata.json` as regular files. Updates reject symbolic links and restrict new and rewritten files to owner read/write permissions or stricter. Shared bind sources can still use links that resolve under `MCRUN_DIR`.
 
 The configured Go toolchain uses [directory-relative filesystem operations](https://pkg.go.dev/os#Root) for Compose and metadata updates, directory creation, ZIP extraction, mount publication and managed JAR moves. The authentication dependencies require Go 1.26 or newer. A failed mod rollback can leave a `.managed-mods-*` recovery directory in the server directory. Check the reported path and compare its files with the active and disabled mods before cleaning it up.
 

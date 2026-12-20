@@ -166,6 +166,9 @@ func (s *Server) handlePrismUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := hex.EncodeToString(token[:])
+	if !s.revalidate(w, r) {
+		return
+	}
 	s.prism.save(id, file.Name(), size, identity(r).Principal)
 	keep = true
 	writeJSON(w, http.StatusCreated, struct {
@@ -245,6 +248,11 @@ func (s *Server) createPrismServer(w http.ResponseWriter, r *http.Request, req C
 	cfg.PrismForgeVersion = pack.ForgeVersion
 	cfg.ImportedMods = selectedMods
 	cfg.MountDirs = selectedMountDirs
+	// The archive can add default folders even if no mount list was supplied.
+	if len(cfg.MountDirs) > 0 && !s.access.policy.For(identity(r).Role).Allows("update.own") {
+		deny(w)
+		return
+	}
 	home, err := minecraft.McRunHomeDir()
 	if err != nil {
 		s.logger.Printf("failed to resolve Prism server directory: %v", err)
@@ -269,7 +277,7 @@ func (s *Server) createPrismServer(w http.ResponseWriter, r *http.Request, req C
 			return
 		}
 	}
-	if !assignServerPorts(w, cfg) {
+	if !assignServerPorts(w, r, cfg) {
 		return
 	}
 	staging, err := os.MkdirTemp(home, ".prism-server-")
@@ -312,7 +320,7 @@ func (s *Server) createPrismServer(w http.ResponseWriter, r *http.Request, req C
 		writeError(w, http.StatusInternalServerError, "failed to install Prism server")
 		return
 	}
-	if !s.prepareServer(w, r.Context(), cfg) {
+	if !s.prepareServer(w, r, cfg) {
 		return
 	}
 	prepared = true

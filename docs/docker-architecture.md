@@ -47,8 +47,18 @@ Set these variables in the shell or the repository's `.env` file, then rerun `ma
 | `MCRUN_BIND_IP` | Required for published images. Use `127.0.0.1` for local access or a specific address assigned to the Docker host for a trusted network. Source builds bind to loopback. |
 | `MCRUN_WEB_PORT` | Host port for the dashboard and API, default `8080`. Use HTTP on loopback or HTTPS through a reverse proxy. |
 | `MCRUN_GAME_HOST` | Hostname or IP shown to players and saved in [Prism player packs](user-guide.md#share-a-prism-player-pack) alongside the published game port. Defaults to the dashboard hostname. Set it explicitly when a proxy rewrites the Host header. |
-| `MCRUN_RCON_HOST` | Host used by the dashboard for published RCON ports. Defaults to `host.docker.internal`. |
+| `MCRUN_RCON_HOST` | Compose defaults to `container` for a temporary connection to the world’s private Docker network. The standalone binary defaults to `127.0.0.1`. A hostname or IP explicitly selects a direct connection to the published port. |
+| `MCRUN_RCON_BIND_IP` | Host IPv4 address for RCON. Defaults to `127.0.0.1`. Only set a different IP for intentional external access on a trusted network. |
 | `MCRUN_DOCKER_SOCKET` | Host socket path, default `/var/run/docker.sock`. |
+
+## Upgrade RCON worlds
+
+Keep RCON disabled unless you use the console. Use Docker Engine 28 or newer for [loopback port isolation](https://docs.docker.com/engine/network/port-publishing/) and [network gateway priorities](https://docs.docker.com/engine/release-notes/28/). In Compose, leave the dashboard’s default container hostname intact. MC Run uses it to [join the world network](https://docs.docker.com/reference/cli/docker/network/connect/) only for the duration of a command. Standalone installations use the loopback port directly. For an explicit external binding, restrict the port to trusted hosts and set the standalone client’s destination to match.
+
+1. Stop older RCON-enabled worlds before upgrading. Existing containers retain their old port bindings until recreated.
+2. Deploy the updated dashboard with the matching Compose file. Remove any old `MCRUN_RCON_HOST=host.docker.internal` override to use the private connection.
+3. For each affected world, open **Edit server config → Server settings** and save. A blank password preserves an existing custom password. Missing or legacy default passwords are replaced automatically. Supply a fresh unique password if you previously exposed it.
+4. Start the world and verify **Console** access. The API refuses to start saved Compose files with an unsafe RCON binding or missing/default password. Repeat the save and restart after changing the bind address.
 
 ## Connect a reverse proxy on the same Docker host
 

@@ -68,7 +68,12 @@ test('a creator shares a world with an operator and a player', async ({ page }) 
   await button('New server').click();
   await expect(page.getByText(/Account limits/)).toBeVisible();
   await page.getByLabel('World name').fill('sample');
+  await page.getByLabel('Enable RCON').check();
+  await expect(page.getByLabel('RCON password')).toHaveAttribute('placeholder', 'Generate automatically');
   await button('Create server').click();
+  await button('Edit server config').click();
+  await expect(page.getByLabel('RCON password')).toHaveValue('');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await button('Access').click();
   for (const user of ['operator', 'player']) {
     await page.getByLabel('Account username').fill(user);
