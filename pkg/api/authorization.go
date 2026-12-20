@@ -2,10 +2,7 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -185,19 +182,17 @@ func (s *Server) authorizeCreate(w http.ResponseWriter, r *http.Request, cfg *mi
 			}
 		}
 	}
-	dir, err := minecraft.McRunHomeDir()
+	inUse, err := minecraft.WorldNameInUse(cfg.WorldName)
 	if err != nil {
-		writeError(w, 500, "server directory unavailable")
+		writeError(w, 500, "could not check world name")
 		return false
 	}
-	for _, path := range []string{cfg.WorldName, "docker-compose-" + cfg.WorldName + ".yaml"} {
-		if _, err := os.Lstat(filepath.Join(dir, path)); !errors.Is(err, os.ErrNotExist) {
-			if id.Role == auth.Admin {
-				return true
-			}
-			writeError(w, 409, "world name unavailable")
-			return false
+	if inUse {
+		if id.Role == auth.Admin {
+			return true
 		}
+		writeError(w, 409, "world name unavailable")
+		return false
 	}
 	cfg.Owner = &id.Principal
 	return s.checkQuota(w, id, cfg, true, true)

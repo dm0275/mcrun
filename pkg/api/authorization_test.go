@@ -53,6 +53,13 @@ func TestRoleBoundaries(t *testing.T) {
 	player := account(t, s, "sam", auth.Player)
 	const world = "/servers/sample"
 	const create = `{"worldName":"sample","owner":{"username":"chris"},"assigned":[{"username":"sam"}]}`
+	writePrismTestFile(t, filepath.Join(home, "docker-compose-legacy.yaml"), "reserved", 0600)
+	if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), filepath.Join(home, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	owner("POST", "/servers", `{"worldName":"legacy"}`, 409)
+	owner("POST", "/servers", `{"worldName":"linked"}`, 409)
+	owner("POST", "/servers", `{"worldName":"../invalid"}`, 400)
 	owner("POST", "/api/servers", create, 201)
 	meta, err := minecraft.LoadWorldMetadata("sample")
 	if err != nil || meta.Owner == nil || meta.Owner.Username != "alex" || len(meta.Assigned) != 0 {
