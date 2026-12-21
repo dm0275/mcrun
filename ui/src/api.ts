@@ -322,3 +322,37 @@ export function worldAccess(world: string, change?: { username: string; method: 
     method: change.method, body: JSON.stringify({ username: change.username }),
   });
 }
+
+export interface AccountSummary {
+  username: string;
+  role: string;
+  issuer: string;
+}
+
+export interface AccountDetails extends AccountSummary {
+  capabilities: string[] | null;
+  quotas: NonNullable<Identity['quotas']>;
+  minimumPasswordLength?: number;
+  owned: string[];
+  assigned: string[];
+  usage: {
+    owned: number;
+    running: number | null;
+    memoryMiB: number | null;
+    storageBytes: number | null;
+  } | null;
+}
+
+export function listAccounts(signal: AbortSignal) {
+  return request<AccountSummary[]>('/accounts', { signal });
+}
+
+export function getAccount(username: string | undefined, signal: AbortSignal) {
+  return request<AccountDetails>(username === undefined ? '/account' : `/accounts/${encodeURIComponent(username)}`, { signal });
+}
+
+export function changePassword(currentPassword: string, newPassword: string) {
+  return request<void>('/account/password', {
+    method: 'POST', body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}

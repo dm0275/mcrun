@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -76,7 +77,56 @@ func (l Local) MinimumPasswordLength(role string) (int, error) {
 	return policy.Player.MinPasswordLength, nil
 }
 
+// List returns only usable local identities. Invalid files, symlinks and
+// temporary writes are excluded by the same checks used at login.
+func (l Local) List() ([]Identity, error) {
+	entries, err := os.ReadDir(l.Directory)
+	if err != nil {
+		return nil, err
+	}
+	result := []Identity{}
+	for _, entry := range entries {
+		name, matched := strings.CutPrefix(entry.Name(), ".admin-")
+		if !matched || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		if id, ok := l.Lookup(strings.TrimSuffix(name, ".json")); ok {
+			result = append(result, id)
+		}
+	}
+	return result, nil
+}
+
+// Atomic rename protects readers. Serialize read-modify-write operations
+// across the CLI and API so a password change cannot undo a revocation.
+func (l Local) lockAccounts() (func(), error) {
+	f, err := os.OpenFile(filepath.Join(l.Directory, ".accounts.lock"), os.O_CREATE|os.O_RDONLY|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+var (
+	ErrAccountChanged = errors.New("account changed, sign in again")
+	ErrPasswordPolicy = errors.New("password does not meet the account policy")
+)
+
 func (l Local) SetAccount(username, password, role string) error {
+	return l.setPassword(username, password, role, nil, "")
+}
+
+// ChangePassword requires a freshly authenticated identity and revision.
+// Unlike CLI provisioning, it cannot create an account or change its role.
+func (l Local) ChangePassword(id Identity, revision, password string) error {
+	return l.setPassword(id.Username, password, id.Role, &id, revision)
+}
+
+func (l Local) setPassword(username, password, role string, expected *Identity, revision string) error {
 	if !ValidRole(role) {
 		return errors.New("choose admin, creator, operator or player")
 	}
@@ -90,18 +140,27 @@ func (l Local) SetAccount(username, password, role string) error {
 	}
 	length := utf8.RuneCountInString(password)
 	if length < minimum || len(password) > 1024 || !utf8.ValidString(password) || strings.IndexFunc(password, unicode.IsSpace) >= 0 {
-		return fmt.Errorf("choose a password of at least %d characters and at most 1024 bytes, without spaces or other whitespace", minimum)
+		return fmt.Errorf("%w, choose a password of at least %d characters and at most 1024 bytes, without spaces or other whitespace", ErrPasswordPolicy, minimum)
 	}
 	if err := os.MkdirAll(l.Directory, 0700); err != nil {
 		return err
 	}
 	c := credential{Version: 2, Subject: rand.Text(), Role: role, Salt: make([]byte, 16)}
-	if old, ok := l.read(username); ok {
-		c.Subject = old.Subject
-	}
 	rand.Read(c.Salt)
 	c.Hash = hash(password, c.Salt)
 	c.PlayerOnly = length < defaultPasswordLength
+	unlock, err := l.lockAccounts()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	old, ok := l.read(username)
+	if expected != nil && (!ok || old.identity(username) != *expected || old.Revision != revision) {
+		return ErrAccountChanged
+	}
+	if ok {
+		c.Subject = old.Subject
+	}
 	return l.save(path, c)
 }
 
@@ -115,6 +174,11 @@ func (l Local) ChangeRole(username, role string) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := l.lockAccounts()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	c, ok := l.read(username)
 	if !ok {
 		return errors.New("account unavailable")
@@ -148,6 +212,11 @@ func (l Local) RemoveAccount(username string) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := l.lockAccounts()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return os.Remove(path)
 }
 

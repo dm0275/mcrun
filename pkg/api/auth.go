@@ -35,6 +35,7 @@ type accessControl struct {
 	sessions    *scs.SessionManager
 	lanToken    string
 	logins      chan struct{}
+	profiles    chan struct{}
 	mu          sync.Mutex
 	failures    map[string]loginFailure
 }
@@ -53,6 +54,7 @@ func newAccessControl(directory string) *accessControl {
 		local:    auth.Local{Directory: directory},
 		sessions: sessions,
 		logins:   make(chan struct{}, 2),
+		profiles: make(chan struct{}, 2),
 		failures: make(map[string]loginFailure),
 	}
 	a.directories = map[string]identityDirectory{auth.LocalIssuer: &a.local}
@@ -173,6 +175,22 @@ func (a *accessControl) recordLogin(name string, ok bool, now time.Time) {
 	a.failures[name] = f
 }
 
+// Sign-in and current-password verification share the same cost and rate limits.
+func (a *accessControl) beginPasswordCheck(w http.ResponseWriter, key string) bool {
+	if delay := a.retryAfter(key, time.Now()); delay > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(delay/time.Second)+1))
+		writeError(w, 429, "too many sign-in attempts, try again later")
+		return false
+	}
+	select {
+	case a.logins <- struct{}{}:
+		return true
+	default:
+		writeError(w, 429, "sign-in busy, try again shortly")
+		return false
+	}
+}
+
 func (a *accessControl) login(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, 405, "method not allowed")
@@ -198,18 +216,10 @@ func (a *accessControl) login(w http.ResponseWriter, r *http.Request) {
 		key = ""
 	}
 	audit(r).Target = key
-	if delay := a.retryAfter(key, time.Now()); delay > 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(int(delay/time.Second)+1))
-		writeError(w, 429, "too many sign-in attempts, try again later")
+	if !a.beginPasswordCheck(w, key) {
 		return
 	}
-	select {
-	case a.logins <- struct{}{}:
-		defer func() { <-a.logins }()
-	default:
-		writeError(w, 429, "sign-in busy, try again shortly")
-		return
-	}
+	defer func() { <-a.logins }()
 	id, revision, ok := a.local.Authenticate(input.Username, input.Password)
 	a.recordLogin(key, ok, time.Now())
 	if !ok {
@@ -276,7 +286,7 @@ func (a *accessControl) allowRoute(id auth.Identity, r *http.Request) bool {
 	}
 	role := a.policy.For(id.Role)
 	switch path := r.URL.Path; {
-	case path == "/auth/session", path == "/capabilities", strings.HasPrefix(path, "/servers/"):
+	case path == "/account", path == "/account/password", path == "/auth/session", path == "/capabilities", strings.HasPrefix(path, "/servers/"):
 		return true
 	case path == "/servers":
 		return r.Method == http.MethodGet || r.Method == http.MethodPost && role.Allows("create") && role.Allows("view.own")

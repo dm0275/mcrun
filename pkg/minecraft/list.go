@@ -126,3 +126,27 @@ func ignoredWorlds(dataDir string) (map[string]bool, error) {
 	}
 	return ignored, nil
 }
+
+// AccountInventory returns visible worlds without Docker status or port lookups.
+// Account pages use OwnedServers separately for quotas, which include hidden worlds.
+func AccountInventory() ([]ServerInfo, error) {
+	dir, err := McRunHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	ignored, err := ignoredWorlds(dir)
+	if err != nil {
+		return nil, err
+	}
+	worlds, err := listServers(false)
+	if err != nil {
+		return nil, err
+	}
+	visible := worlds[:0]
+	for _, w := range worlds {
+		if !ignored[w.WorldName] && w.Metadata != nil {
+			visible = append(visible, w)
+		}
+	}
+	return visible, nil
+}

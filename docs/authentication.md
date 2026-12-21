@@ -37,6 +37,14 @@ To share a world, sign in as its creator or an administrator. Select the world, 
 
 Only grant creator access to people you trust with executable mods and server configuration. An operator with RCON can run powerful game commands. Remove `rcon.assigned` from the operator capabilities if operators only need lifecycle controls, logs and downloads. Restrict host shell and Docker access separately. The host CLI can manage all worlds.
 
+## My account and the user directory
+
+Select your username in the dashboard header to open **My account**. You can see your role, authentication provider, owned and assigned servers, role permissions and quotas. The usage snapshot counts hidden worlds toward your totals without listing their names. Configured memory includes stopped worlds. A measurement marked **Unavailable** could not be verified.
+
+To change your own local password, select **Change password**, enter your current password and confirm the new one. Saving ends all your sessions. Sign in again with the new password. Current-password checks share the sign-in attempt limit.
+
+Administrators can also select **Users** to search by username, filter by role and inspect an account. The directory and policies are read-only. Use the host CLI to provision accounts, recover access or change another user's credentials. Sharing a server does not grant access to the directory.
+
 ## Change a role, reset a password or remove an account
 
 ```bash

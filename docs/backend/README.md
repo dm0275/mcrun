@@ -76,6 +76,10 @@ The [router](../../pkg/api/server.go) uses the following paths relative to `API`
 | POST | `/auth/login` | Send JSON with `username` and `password` and receive a session cookie |
 | GET | `/auth/session` | Read the issuer, subject, username, role, capabilities and quotas |
 | POST | `/auth/logout` | Revoke the current session and clear its cookie |
+| GET | `/account` | Read your own profile, visible owned and assigned worlds, permissions, limits and usage. Unknown usage values are null. |
+| POST | `/account/password` | Local users send JSON with `currentPassword` and `newPassword`. Success returns 204 and revokes all sessions. Incorrect current passwords return 403, policy violations 422 and throttled checks 429. |
+| GET | `/accounts` | Admins list local usernames, roles and issuers. |
+| GET | `/accounts/{username}` | Admins inspect a local account's read-only profile. |
 | GET | `/capabilities` | Read LAN discovery support and game host |
 | GET | `/servers` | List visible worlds with effective capabilities for each |
 | POST | `/servers` | Provision and start a world |

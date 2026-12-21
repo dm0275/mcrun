@@ -109,3 +109,52 @@ test('a creator shares a world with an operator and a player', async ({ page }) 
   await page.getByRole('button', { name: 'Delete forever' }).click();
   await expect(page.getByRole('heading', { name: 'No servers yet' })).toBeVisible();
 });
+
+test('admins inspect local accounts and users change only their own password', async ({ page }) => {
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const login = async (name: string, password: string) => {
+    await page.getByLabel('Username', { exact: true }).fill(name);
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await button('Sign in').click();
+    await expect(button('My account')).toBeVisible();
+  };
+  await login('tester', 'temporary-test-password');
+  await button('Users').click();
+  await page.getByLabel('Search users').fill('cre');
+  const creator = page.getByRole('button', { name: /creator creator Local/i });
+  await expect(creator).toBeVisible();
+  await page.getByRole('combobox', { name: 'Role' }).selectOption('player');
+  await expect(page.getByText('No matching users.')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Role' }).selectOption('creator');
+  await creator.click();
+  const profile = page.getByRole('dialog', { name: 'Account details' });
+  await expect(profile.getByText('0 / 3', { exact: true })).toBeVisible();
+  await expect(profile.getByText(/Share, Delete/)).toBeVisible();
+  await expect(button('Change password')).toHaveCount(0);
+  await button('Close').click();
+  await button('Back to servers').click();
+  await button('Sign out').click();
+
+  await page.setViewportSize({ width: 375, height: 667 });
+  await login('player', 'temporary-test-password');
+  await expect(button('Users')).toHaveCount(0);
+  await button('My account').click();
+  await expect(page.getByRole('dialog').getByText('player · Local')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('View, Download packs')).toBeVisible();
+  await button('Change password').click();
+  await page.getByLabel('Current password').fill('wrong');
+  await page.getByLabel('New password', { exact: true }).fill('new-test-password');
+  await page.getByLabel('Confirm new password').fill('different');
+  await button('Save password').click();
+  await expect(page.getByRole('alert')).toContainText('do not match');
+  await page.getByLabel('Confirm new password').fill('new-test-password');
+  await button('Save password').click();
+  await expect(page.getByRole('alert')).toContainText('incorrect current password');
+  await page.getByLabel('Current password').fill('temporary-test-password');
+  await button('Save password').click();
+  await expect(page.getByText('Password changed. Sign in with your new password.')).toBeVisible();
+  await expect(button('Users')).toHaveCount(0);
+  await login('player', 'new-test-password');
+  await expect(button('Users')).toHaveCount(0);
+});
