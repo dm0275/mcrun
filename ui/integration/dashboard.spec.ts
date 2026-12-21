@@ -9,7 +9,7 @@ test('the production dashboard creates, refreshes and deletes a saved world thro
   await page.getByLabel('Password', { exact: true }).fill('wrong password');
   await login.click();
   await expect(page.getByRole('alert')).toContainText('incorrect username or password');
-  await page.getByLabel('Password', { exact: true }).fill('temporary test password');
+  await page.getByLabel('Password', { exact: true }).fill('temporary-test-password');
   await login.click();
   await expect(page.getByRole('heading', { name: 'No servers yet' })).toBeVisible();
   const servers = page.getByRole('navigation', { name: 'Server list' }).getByRole('button');
@@ -60,7 +60,7 @@ test('a creator shares a world with an operator and a player', async ({ page }) 
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const login = async (name: string) => {
     await page.getByLabel('Username', { exact: true }).fill(name);
-    await page.getByLabel('Password', { exact: true }).fill('temporary test password');
+    await page.getByLabel('Password', { exact: true }).fill('temporary-test-password');
     await button('Sign in').click();
     await expect(button('Sign out')).toBeVisible();
   };

@@ -52,10 +52,16 @@ type Role struct {
 	Quotas       Quotas   `yaml:"quotas" json:"quotas"`
 }
 
+// Only players can opt into a shorter minimum.
+type PlayerPolicy struct {
+	Role              `yaml:",inline"`
+	MinPasswordLength int `yaml:"minPasswordLength"`
+}
+
 type Policy struct {
-	Creator  Role `yaml:"creator"`
-	Operator Role `yaml:"operator"`
-	Player   Role `yaml:"player"`
+	Creator  Role         `yaml:"creator"`
+	Operator Role         `yaml:"operator"`
+	Player   PlayerPolicy `yaml:"player"`
 }
 
 var worldActions = []string{"view", "start", "stop", "logs", "rcon", "pack", "update", "mods", "access", "delete"}
@@ -70,7 +76,10 @@ func DefaultPolicy() Policy {
 	return Policy{
 		Creator:  creator,
 		Operator: Role{Capabilities: []string{"view.assigned", "pack.assigned", "start.assigned", "stop.assigned", "logs.assigned", "rcon.assigned"}},
-		Player:   Role{Capabilities: []string{"view.assigned", "pack.assigned"}},
+		Player: PlayerPolicy{
+			Role:              Role{Capabilities: []string{"view.assigned", "pack.assigned"}},
+			MinPasswordLength: defaultPasswordLength,
+		},
 	}
 }
 
@@ -94,7 +103,10 @@ func LoadPolicy(directory string) (Policy, error) {
 	if d.Decode(new(any)) != io.EOF {
 		return Policy{}, errors.New("expected a single authorization policy")
 	}
-	for _, role := range []Role{p.Creator, p.Operator, p.Player} {
+	if n := p.Player.MinPasswordLength; n < 8 || n > defaultPasswordLength {
+		return Policy{}, fmt.Errorf("player.minPasswordLength must be between 8 and %d", defaultPasswordLength)
+	}
+	for _, role := range []Role{p.Creator, p.Operator, p.Player.Role} {
 		q := role.Quotas
 		if q.MaxOwned < 0 || q.MaxRunning < 0 || q.MaxMemoryMiB < 0 || q.MaxTotalMemoryMiB < 0 || q.MaxStorageMiB < 0 || q.MaxStorageMiB > 1<<42 {
 			return Policy{}, errors.New("invalid quota")
@@ -129,7 +141,7 @@ func (p Policy) For(role string) Role {
 	case Operator:
 		return p.Operator
 	case Player:
-		return p.Player
+		return p.Player.Role
 	default:
 		return Role{}
 	}

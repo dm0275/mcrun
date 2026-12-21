@@ -6,16 +6,19 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 )
 
 const LocalIssuer = "local"
+const defaultPasswordLength = 15
 
 type Local struct {
 	Directory string
@@ -45,6 +48,8 @@ type credential struct {
 	Version  int    `json:"version"`
 	Salt     []byte `json:"salt"`
 	Hash     []byte `json:"hash"`
+	// Remember whether promotion requires a reset without storing the length.
+	PlayerOnly bool `json:"playerOnly,omitempty"`
 }
 
 // Local credentials use Argon2id with 64 MiB, three passes and two lanes.
@@ -58,6 +63,19 @@ func (l Local) SetAdmin(username, password string) error {
 	return l.SetAccount(username, password, Admin)
 }
 
+// MinimumPasswordLength reads the same on-disk policy as the API, including
+// when the CLI runs in a separate process.
+func (l Local) MinimumPasswordLength(role string) (int, error) {
+	if role != Player {
+		return defaultPasswordLength, nil
+	}
+	policy, err := LoadPolicy(l.Directory)
+	if err != nil {
+		return 0, err
+	}
+	return policy.Player.MinPasswordLength, nil
+}
+
 func (l Local) SetAccount(username, password, role string) error {
 	if !ValidRole(role) {
 		return errors.New("choose admin, creator, operator or player")
@@ -66,8 +84,13 @@ func (l Local) SetAccount(username, password, role string) error {
 	if err != nil {
 		return err
 	}
-	if !utf8.ValidString(password) || utf8.RuneCountInString(password) < 15 || len(password) > 1024 || strings.TrimSpace(password) == "" || strings.ContainsAny(password, "\r\n") {
-		return errors.New("choose a nonblank, single-line password of at least 15 characters and at most 1024 bytes")
+	minimum, err := l.MinimumPasswordLength(role)
+	if err != nil {
+		return err
+	}
+	length := utf8.RuneCountInString(password)
+	if length < minimum || len(password) > 1024 || !utf8.ValidString(password) || strings.IndexFunc(password, unicode.IsSpace) >= 0 {
+		return fmt.Errorf("choose a password of at least %d characters and at most 1024 bytes, without spaces or other whitespace", minimum)
 	}
 	if err := os.MkdirAll(l.Directory, 0700); err != nil {
 		return err
@@ -78,6 +101,7 @@ func (l Local) SetAccount(username, password, role string) error {
 	}
 	rand.Read(c.Salt)
 	c.Hash = hash(password, c.Salt)
+	c.PlayerOnly = length < defaultPasswordLength
 	return l.save(path, c)
 }
 
@@ -94,6 +118,9 @@ func (l Local) ChangeRole(username, role string) error {
 	c, ok := l.read(username)
 	if !ok {
 		return errors.New("account unavailable")
+	}
+	if c.PlayerOnly && role != Player {
+		return fmt.Errorf("this player needs a longer password for promotion: use account set %s --role %s", username, role)
 	}
 	c.Version, c.Role = 2, role
 	return l.save(path, c)
@@ -136,6 +163,9 @@ func (l Local) read(username string) (credential, bool) {
 	data, err := os.ReadFile(path)
 	var c credential
 	if err != nil || json.Unmarshal(data, &c) != nil || len(c.Salt) != 16 || len(c.Hash) != 32 {
+		return credential{}, false
+	}
+	if c.PlayerOnly && (c.Version != 2 || c.Role != Player) {
 		return credential{}, false
 	}
 	if c.Version == 1 {

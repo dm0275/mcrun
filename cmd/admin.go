@@ -33,11 +33,12 @@ func newAccountCmd(name string) *cobra.Command {
 			if !auth.ValidRole(role) {
 				return errors.New("set --role to admin, creator, operator or player")
 			}
-			password, err := readAdminPassword(cmd, stdin)
+			local := auth.Local{Directory: dir}
+			password, err := readAccountPassword(cmd, stdin, local, role)
 			if err != nil {
 				return err
 			}
-			if err := (auth.Local{Directory: dir}).SetAccount(args[0], password, role); err != nil {
+			if err := local.SetAccount(args[0], password, role); err != nil {
 				return err
 			}
 			auditAccount("set", args[0], role)
@@ -85,7 +86,7 @@ func auditAccount(action, username, role string) {
 	slog.Info("account audit", "uid", os.Geteuid(), "action", action, "target", username, "role", role)
 }
 
-func readAdminPassword(cmd *cobra.Command, stdin bool) (string, error) {
+func readAccountPassword(cmd *cobra.Command, stdin bool, local auth.Local, role string) (string, error) {
 	if stdin {
 		data, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), 1027))
 		if err != nil {
@@ -103,7 +104,11 @@ func readAdminPassword(cmd *cobra.Command, stdin bool) (string, error) {
 		fmt.Fprintln(cmd.ErrOrStderr())
 		return string(password), err
 	}
-	password, err := prompt("New password (15+ characters): ")
+	minimum, err := local.MinimumPasswordLength(role)
+	if err != nil {
+		return "", err
+	}
+	password, err := prompt(fmt.Sprintf("New password (%d+ characters, no whitespace): ", minimum))
 	if err != nil {
 		return "", err
 	}
