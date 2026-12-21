@@ -14,7 +14,7 @@ import (
 	"github.com/dm0275/mcrun/pkg/minecraft"
 )
 
-const testPassword = "temporary test password"
+const testPassword = "temporary-test-password"
 const loginBody = `{"username":"tester","password":"` + testPassword + `"}`
 
 func adminTestServer(t *testing.T) *Server {

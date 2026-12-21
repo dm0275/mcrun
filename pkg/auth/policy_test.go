@@ -67,3 +67,23 @@ func TestExamplePolicyMatchesDefaults(t *testing.T) {
 		t.Fatalf("example policy differs from defaults: %+v %v", p, err)
 	}
 }
+
+func TestPlayerMinimumIsRoleSpecific(t *testing.T) {
+	dir := t.TempDir()
+	for _, raw := range []string{
+		"player: {minPasswordLength: 0}",
+		"player: {minPasswordLength: 7}",
+		"player: {minPasswordLength: 16}",
+		"player: {minPasswordLength: eight}",
+		"operator: {minPasswordLength: 8}",
+		"creator: {minPasswordLength: 8}",
+		"admin: {minPasswordLength: 8}",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, ".authorization.yaml"), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadPolicy(dir); err == nil {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+}

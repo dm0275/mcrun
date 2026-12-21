@@ -12,7 +12,7 @@ Create an account from the directory containing `compose.yaml`. Replace `alex` w
 docker compose exec mcrun mcrun admin set alex
 ```
 
-For a standalone binary, run `./mcrun admin set alex` with the same `MCRUN_DIR` and filesystem access as the API process. Use 1–32 lowercase letters, digits, underscores or hyphens, starting with a letter or digit. Enter a unique passphrase of at least 15 characters at the hidden prompt. Provisioning tools can pipe a single line to `admin set alex --password-stdin`. For Compose, use `exec -T` when piping.
+For a standalone binary, run `./mcrun admin set alex` with the same `MCRUN_DIR` and filesystem access as the API process. Use 1–32 lowercase letters, digits, underscores or hyphens, starting with a letter or digit. At the hidden prompt, enter a unique password with no spaces or other whitespace. The minimum is 15 characters by default and the maximum is 1024 bytes. Uppercase letters, digits and symbols are optional. Provisioning tools can pipe a single line to `admin set alex --password-stdin`. For Compose, use `exec -T` when piping.
 
 Open [the local dashboard](http://127.0.0.1:8080) or your HTTPS address and sign in. There is no default account or public registration. An installation with zero accounts stays locked until a host operator creates one. Before restarting older worlds with RCON enabled, [update their console settings](docker-architecture.md#upgrade-rcon-worlds). Update scripts to [sign in to the API](backend/README.md#http-api) before upgrading. The host CLI continues to use local filesystem and Docker permissions.
 
@@ -48,6 +48,29 @@ docker compose exec mcrun mcrun account remove sam
 The first command preserves the password. The second prompts for a new password and sets the specified role. Both preserve the account's identity. The legacy `admin set` shortcut grants the admin role by default. Removing an account leaves its worlds on disk under administrator control. Recreating its username gives the replacement a new identity with no inherited ownership or assignments.
 
 Each change invalidates that user's sessions on the next request. **Sign out** ends the current session. Sessions expire after 12 hours or when the API restarts. After five failed sign-ins for one username, MC Run delays further attempts for that username by 30 seconds. Subsequent failures double the delay up to four minutes. A successful login or 15 minutes without another failure clears the count. The API allows two concurrent password checks across the instance. It rechecks the account after waiting for the provisioning lock and before saving downloaded mods.
+
+## Player password minimum
+
+To allow shorter passwords for dashboard players, add this field to the existing
+`player` section of `MCRUN_DIR/.authorization.yaml` on the Docker host.
+Use a build with this setting before editing the policy. Older builds reject
+unknown fields.
+
+```yaml
+player:
+  minPasswordLength: 8
+```
+
+The range is 8–15 characters. Omit the field for 15. Shorter passwords are
+easier to guess. Keep the default when possible, particularly if players have
+additional capabilities. Admin, creator and operator accounts always require
+at least 15 characters. All roles reject whitespace, including tabs and spaces
+at either end. The CLI reads the policy when creating or resetting an account.
+Existing credentials continue working until reset.
+
+A player with a password shorter than 15 characters needs a new password
+before promotion. Use `mcrun account set lee --role operator` to set both
+together while preserving the account identity and assigned worlds.
 
 ## Audit events
 

@@ -26,4 +26,5 @@ creator:
 operator:
   capabilities: [view.assigned, pack.assigned, start.assigned, stop.assigned, logs.assigned, rcon.assigned]
 player:
+  minPasswordLength: 15
   capabilities: [view.assigned, pack.assigned]
