@@ -14,13 +14,14 @@ type auditKey struct{}
 // Record only selected fields. Raw URLs can contain upload tokens, and
 // request bodies can contain passwords or sensitive console commands.
 type auditEvent struct {
-	Actor  auth.Principal `json:"actor"`
-	Method string         `json:"method"`
-	Action string         `json:"action"`
-	World  string         `json:"world,omitempty"`
-	Target string         `json:"target,omitempty"`
-	Role   string         `json:"role,omitempty"`
-	Status int            `json:"status"`
+	Actor     auth.Principal `json:"actor"`
+	Method    string         `json:"method"`
+	Action    string         `json:"action"`
+	World     string         `json:"world,omitempty"`
+	Recipient string         `json:"recipient,omitempty"`
+	Target    string         `json:"target,omitempty"`
+	Role      string         `json:"role,omitempty"`
+	Status    int            `json:"status"`
 }
 
 func audit(r *http.Request) *auditEvent {

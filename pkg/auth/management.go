@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"os"
 )
 
 const suspendedVersion = 3
@@ -107,4 +108,31 @@ func (l Local) SetSuspended(username string, suspended bool) error {
 	}
 	c.Suspended = suspended
 	return l.save(path, c)
+}
+
+// WithManagedAccess runs a world access operation against stable local
+// identities. The caller must acquire the provisioning lock first. remove
+// may only be called as the last step of a confirmed account deletion.
+func (l Local) WithManagedAccess(actor Identity, revision, username string, apply func(target LocalAccount, users []LocalAccount, remove func() error) error) error {
+	path, err := l.path(username)
+	if err != nil {
+		return ErrAccountUnavailable
+	}
+	unlock, err := l.lockAccounts()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if actor.Role != Admin || !l.Current(actor, revision) {
+		return ErrAccountChanged
+	}
+	target, ok := l.Account(username)
+	if !ok || target.Role == Admin || target.Matches(actor.Principal) {
+		return ErrAccountUnavailable
+	}
+	users, err := l.List()
+	if err != nil {
+		return err
+	}
+	return apply(target, users, func() error { return os.Remove(path) })
 }

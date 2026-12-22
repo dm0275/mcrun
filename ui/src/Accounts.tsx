@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AccountAction, AccountDetails, changePassword, getAccount, listAccounts } from './api';
 import { LinkDialog, accountStatus } from './AccountLinks';
+import { AccountAccess, AccessMode } from './AccountAccess';
 import { AccountEdit } from './AccountEdit';
 import { Modal } from './Modal';
 import './Accounts.css';
@@ -30,7 +31,7 @@ export function Users({ onBack }: { onBack: () => void }) {
         <button onClick={onBack}>Back to servers</button>
       </header>
       <section className="users-body" aria-label="Account directory">
-        <p className="muted">Select a user to manage their role, sign-in access or links. Manage administrators from the host CLI.</p>
+        <p className="muted">Select a user to manage their role, server access or sign-in. Manage administrators from the host CLI.</p>
         <div className="users-filters">
           <label>Search users<input type="search" placeholder="Username" value={search} onChange={e => setSearch(e.target.value)} /></label>
           <label>Role<select value={role} onChange={e => setRole(e.target.value)}>
@@ -132,6 +133,7 @@ export function AccountDialog({ username, onClose, onChanged }: DialogProps) {
   });
   const [action, setAction] = useState<'reissue' | 'reset' | 'revoke'>();
   const [edit, setEdit] = useState<{ action: AccountAction; target: AccountDetails }>();
+  const [access, setAccess] = useState<{ mode: AccessMode; target: AccountDetails }>();
   const [changing, setChanging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -161,6 +163,7 @@ export function AccountDialog({ username, onClose, onChanged }: DialogProps) {
     }
   }
 
+  if (access) return <AccountAccess {...access} onClose={onClose} onCancel={() => setAccess(undefined)} />;
   if (edit) return <AccountEdit {...edit} onClose={onClose} onCancel={() => setEdit(undefined)} />;
   if (action && account.data) return <LinkDialog account={account.data} action={action} onClose={onClose} />;
 
@@ -188,8 +191,14 @@ export function AccountDialog({ username, onClose, onChanged }: DialogProps) {
                   <button className="danger-button" onClick={() => setEdit({ target, action: 'suspend' })}>Suspend account</button>
                 </>}
             </div>
+            <div className="profile-actions">
+              <button onClick={() => setAccess({ target, mode: 'assignments' })}>Manage assignments</button>
+              {!target.pending && <button onClick={() => setAccess({ target, mode: 'ownership' })}>Transfer ownership</button>}
+            </div>
           </section>}
           <Profile account={account.data} />
+          {username && target && target.issuer === 'local' && target.role !== 'admin' &&
+            <section><button className="danger-button" onClick={() => setAccess({ target, mode: 'delete' })}>Delete account</button></section>}
           {onChanged && account.data.issuer === 'local' &&
             <button className="btn-primary" onClick={() => setChanging(true)}>Change password</button>}
         </>}

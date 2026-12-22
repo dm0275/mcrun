@@ -143,3 +143,64 @@ func applyQuotas(owner auth.Principal, q auth.Quotas, cfg *minecraft.MinecraftCo
 	}
 	return nil
 }
+
+// A transfer neither starts nor stops servers. Charge the recipient for the
+// entire resulting inventory, including running and hidden incoming worlds.
+func checkTransferQuotas(owner auth.Principal, q auth.Quotas, worlds []minecraft.ServerInfo, incoming map[string]bool, deltas map[string]int64) error {
+	owned := make([]minecraft.ServerInfo, 0)
+	remaining := q.MaxStorageMiB << 20
+	for _, world := range worlds {
+		m := world.Metadata
+		if incoming[world.WorldName] || m.Owner != nil && owner.Matches(*m.Owner) {
+			owned = append(owned, world)
+			remaining -= deltas[world.WorldName]
+		}
+	}
+	if q.MaxOwned > 0 && len(owned) > q.MaxOwned {
+		return fmt.Errorf("%w (maximum %d servers)", errQuota, q.MaxOwned)
+	}
+	var total int64
+	active := 0
+	for _, world := range owned {
+		m := world.Metadata
+		if incoming[world.WorldName] || q.MaxTotalMemoryMiB > 0 {
+			heap, err := memoryMiB(m.MaxMemory)
+			if err != nil {
+				return fmt.Errorf("%w (memory)", errQuota)
+			}
+			if incoming[world.WorldName] && m.MinMemory != "" {
+				minimum, err := memoryMiB(m.MinMemory)
+				if err != nil || minimum > heap {
+					return fmt.Errorf("%w (memory)", errQuota)
+				}
+			}
+			if incoming[world.WorldName] && q.MaxMemoryMiB > 0 && heap > q.MaxMemoryMiB {
+				return fmt.Errorf("%w (maximum %d MiB per server)", errQuota, q.MaxMemoryMiB)
+			}
+			total += heap
+			if q.MaxTotalMemoryMiB > 0 && total > q.MaxTotalMemoryMiB {
+				return fmt.Errorf("%w (maximum %d MiB combined)", errQuota, q.MaxTotalMemoryMiB)
+			}
+		}
+		if q.MaxRunning > 0 {
+			switch minecraft.GetServerStatus(world.WorldName) {
+			case "stopped", "exited", "dead":
+			case "unknown":
+				return fmt.Errorf("%w (running status)", errQuota)
+			default:
+				active++
+			}
+			if active > q.MaxRunning {
+				return fmt.Errorf("%w (maximum %d running)", errQuota, q.MaxRunning)
+			}
+		}
+		if q.MaxStorageMiB > 0 {
+			var err error
+			remaining, err = minecraft.RemainingStorage(world.Path, remaining)
+			if err != nil {
+				return fmt.Errorf("%w (storage)", errQuota)
+			}
+		}
+	}
+	return nil
+}

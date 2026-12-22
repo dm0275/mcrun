@@ -31,7 +31,7 @@ func TestAccountDirectory(t *testing.T) {
 				client("GET", prefix+path, "", 403)
 			}
 		}
-		admin("DELETE", prefix+"/accounts/player", "", 405)
+		admin("DELETE", prefix+"/accounts/player", "", 400)
 		admin("POST", prefix+"/accounts", "", 405)
 		admin("GET", prefix+"/accounts/missing", "", 404)
 	}

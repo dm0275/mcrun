@@ -43,7 +43,7 @@ Select your username in the dashboard header to open **My account**. You can see
 
 To change your own local password, select **Change password**, enter your current password and confirm the new one. Saving ends all your sessions. Sign in again with the new password. Current-password checks share the sign-in attempt limit.
 
-Administrators can also select **Users** to search by username, filter by role or status and inspect an account. Sharing a server does not grant access to the directory. Role policies and quotas are read-only in the dashboard. Managing administrators, granting the admin role and removing accounts require the host CLI.
+Administrators can also select **Users** to search by username, filter by role or status and inspect an account. Sharing a server does not grant access to the directory. Role policies and quotas are read-only in the dashboard. Managing administrators and granting the admin role require the host CLI.
 
 ## Invite a user or reset a password
 
@@ -52,7 +52,7 @@ Administrators can also select **Users** to search by username, filter by role o
 3. Confirm your own administrator password and select **Create invitation**. Use **Copy link** and share the link privately. The link is shown once. MC Run does not send email.
 4. The recipient opens the link, confirms the account name and sets a password. They can then sign in normally. Access uses the role and server assignments already saved on the pending account.
 
-Invitations expire after 24 hours. Select a pending account to **Reissue invitation** or **Revoke link**. Revocation leaves the account pending and preserves the username and assignments. Reissuing replaces the old link. Use the host CLI to remove an unwanted account.
+Invitations expire after 24 hours. Select a pending account to **Reissue invitation** or **Revoke link**. Revocation leaves the account pending and preserves the username and assignments. Reissuing replaces the old link. Use **Delete account** to remove an unwanted invitation and its assignments.
 
 For an active non-admin account, select **Create reset link**. Reset links expire after 30 minutes. Issuing a link leaves the existing password and sessions in place. Using the link changes the password, ends all sessions and preserves ownership and assignments. Revoke a link if it was shared by mistake.
 
@@ -78,6 +78,23 @@ docker compose exec mcrun mcrun account reactivate sam
 ```
 
 Use a matching CLI and API build. Suspended credentials use a newer file format so older versions cannot authenticate them.
+
+## Manage server assignments and ownership
+
+In **Users**, open a local non-admin account. Confirm each change with your administrator password. If a server or account changed while the form was open, reopen the account to review the latest details.
+
+- **Manage assignments** lets you select an available server to grant access or a currently assigned server to revoke access. Assignments use the account’s role permissions and grant no ownership. Pending users receive access on activation. Suspended users can have assignments removed. Creators can still share individual worlds through **Access**.
+- **Transfer ownership** lets you select one of the user’s servers and choose another owner or leave it under administrator control. The previous owner loses ownership and the new owner no longer needs a separate assignment. Other users keep their assignments. To give an administrator-controlled server to a user, open the recipient’s account and choose the server under **Under administrator control**.
+
+Eligible recipients are active local non-admin accounts with `create` and `view.own` (creators by default). MC Run checks configuration permissions for mods, mounts and RCON and verifies the resulting ownership, running server count, per-server and combined memory, and storage against the recipient’s quotas. Hidden servers count toward quotas. If MC Run cannot verify the inventory, check the server metadata on the host.
+
+## Delete a non-admin account
+
+1. Select **Users**, open the account and choose **Delete account**. Review the owned servers and assignments, including counts for hidden servers.
+2. If the account owns servers, choose one eligible recipient for all of them or leave all of them under administrator control. To split visible servers across recipients, transfer them individually before deleting the account.
+3. Type the username, enter your own administrator password and select **Delete account**. This permanently removes the local account, invalidates its sessions and links and clears its assignments. Running servers keep running. No worlds or save files are deleted. Recreating the username grants no previous access.
+
+MC Run validates the full transfer before writing, replaces each server’s metadata individually and removes the account last. It attempts to restore earlier files if a write fails. After a host interruption or a rollback warning, verify ownership and assignments before retrying. Use **Suspend account** if you need a reversible way to disable sign-in.
 
 ## Change a role, reset a password or remove an account
 
@@ -116,7 +133,7 @@ together while preserving the account identity and assigned worlds.
 
 ## Audit events
 
-The API logs sign-ins, sign-outs, writes and failed requests as structured events with the HTTP status, action, authenticated identity and applicable world or target account. An access grant records the acting account, world and recipient. Dashboard role changes record the administrator, target and requested role. Suspension and reactivation record the administrator and target. Audit events omit passwords, cookies, upload tokens and console command text. The host CLI logs successful account operations with the effective OS user ID on stderr. Capture the CLI output separately when you use Compose exec. Restrict access to these logs because they contain account and world names.
+The API logs sign-ins, sign-outs, writes and failed requests as structured events with the HTTP status, action, authenticated identity and applicable world or target account. An access grant records the acting account, world and recipient. Dashboard role changes record the administrator, target and requested role. Suspension, reactivation and deletion record the administrator and target. Transfers also record the recipient when a new owner is selected. Audit events omit passwords, cookies, upload tokens and console command text. The host CLI logs successful account operations with the effective OS user ID on stderr. Capture the CLI output separately when you use Compose exec. Restrict access to these logs because they contain account and world names.
 
 ## Configure capabilities and quotas
 

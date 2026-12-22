@@ -101,6 +101,7 @@ func newServer(host string, port int, ui fs.FS) *Server {
 	mux.HandleFunc("/auth/link/redeem", s.access.publicLink)
 	mux.HandleFunc("/accounts", s.access.listAccounts)
 	mux.HandleFunc("/accounts/{username}", s.accountDetails)
+	mux.HandleFunc("/accounts/{username}/access", s.accountAccess)
 	mux.HandleFunc("/capabilities", s.handleCapabilities)
 	mux.HandleFunc("/lan-worlds", s.handleLANWorlds)
 	mux.HandleFunc("/mods/modrinth/", s.handleModrinth)

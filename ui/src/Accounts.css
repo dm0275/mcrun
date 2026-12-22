@@ -37,3 +37,5 @@ button.users-row { border: 0; border-top: 1px solid var(--line); border-radius: 
 .link-controls .profile-actions { flex-wrap: wrap; justify-content: start; }
 .account-link { padding: .7rem; background: var(--stone); user-select: all; }
 .suspended-label { color: var(--error); font-weight: 650; }
+.profile form, .profile form label, .profile select { min-width: 0; max-width: 100%; }
+.profile form .profile-actions { flex-wrap: wrap; }

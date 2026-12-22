@@ -398,3 +398,40 @@ export function inspectAccountLink(token: string, signal: AbortSignal) {
 export function redeemAccountLink(token: string, password: string) {
   return request<void>('/auth/link/redeem', { method: 'POST', body: JSON.stringify({ token, password }) });
 }
+
+export interface AccessPreview {
+  tag: string;
+  accountTag: string;
+  owned: string[];
+  assigned: string[];
+  available: string[];
+  managed: string[];
+  recipients: string[];
+  hiddenOwned: number;
+  hiddenAssigned: number;
+}
+
+export async function getAccountAccess(target: AccountDetails, signal: AbortSignal): Promise<AccessPreview> {
+  const response = await fetchAPI(`/accounts/${encodeURIComponent(target.username)}/access`, { signal });
+  const preview = await response.json();
+  const tag = response.headers.get('ETag');
+  if (!tag || !target.editTag || preview.accountTag !== target.editTag) {
+    throw new Error('Account details changed. Close and reopen the account to continue.');
+  }
+  return { ...preview, tag };
+}
+
+export function changeAccountAccess(username: string, tag: string, currentPassword: string, change: {
+  action: 'assign' | 'revoke' | 'transfer' | 'adopt' | 'delete';
+  world?: string;
+  disposition?: 'admin' | 'transfer';
+  recipient?: string;
+  confirmation?: string;
+}) {
+  const deleting = change.action === 'delete';
+  return request<void>(`/accounts/${encodeURIComponent(username)}${deleting ? '' : '/access'}`, {
+    method: deleting ? 'DELETE' : 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'If-Match': tag },
+    body: JSON.stringify({ ...change, action: deleting ? undefined : change.action, currentPassword }),
+  });
+}

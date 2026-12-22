@@ -322,3 +322,87 @@ test('an admin changes a role, suspends access and reactivates the same user', a
   await expect(guest.getByRole('button', { name: 'New server' })).toHaveCount(0);
   await guest.close();
 });
+
+test('an admin manages assignments, transfers ownership and deletes an owner without stopping the server', async ({ page, browser, baseURL }) => {
+  const password = 'temporary-test-password';
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const dialog = page.getByRole('dialog');
+  const retiring = page.getByRole('button', { name: /^retiring / });
+  const creator = page.getByRole('button', { name: /^creator / });
+  const confirm = async (action: string, result: string) => {
+    await dialog.getByLabel('Your administrator password').fill(password);
+    await button(action).click();
+    await expect(dialog.getByRole('status')).toContainText(result);
+    await button('Close').click();
+  };
+  const guest = await browser.newPage({ baseURL });
+  await guest.goto('/');
+  await guest.getByLabel('Username', { exact: true }).fill('retiring');
+  await guest.getByLabel('Password', { exact: true }).fill(password);
+  await guest.getByRole('button', { name: 'Sign in' }).click();
+  await expect(guest.getByRole('button', { name: 'My account' })).toBeVisible();
+
+  await page.goto('/');
+  await page.getByLabel('Username', { exact: true }).fill('tester');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await button('Sign in').click();
+  await button('New server').click();
+  await dialog.getByLabel('World name').fill('sample');
+  await dialog.getByLabel('Game port').fill('25565');
+  await dialog.getByRole('button', { name: 'Create server' }).click();
+  await expect(button('Stop server')).toBeVisible();
+  await button('Users').click();
+  await page.getByRole('button', { name: /^tester / }).click();
+  await expect(dialog.getByRole('heading', { name: 'tester' })).toBeVisible();
+  for (const label of ['Manage assignments', 'Transfer ownership', 'Delete account']) {
+    await expect(button(label)).toHaveCount(0);
+  }
+  await button('Close').click();
+
+  for (const [action, message] of [['Assign server', 'assigned to'], ['Remove assignment', 'removed from']]) {
+    await retiring.click();
+    await button('Manage assignments').click();
+    await dialog.getByRole('combobox', { name: 'Server', exact: true }).selectOption('sample');
+    await confirm(action, `sample ${message} retiring`);
+    const list = await guest.request.get('/api/servers');
+    expect((await list.text()).includes('sample')).toBe(action === 'Assign server');
+  }
+  await creator.click();
+  await button('Transfer ownership').click();
+  await dialog.getByRole('combobox', { name: 'Server', exact: true }).selectOption('sample');
+  await confirm('Transfer ownership', 'creator control');
+  await creator.click();
+  await button('Transfer ownership').click();
+  await dialog.getByRole('combobox', { name: 'Server', exact: true }).selectOption('sample');
+  await dialog.getByRole('combobox', { name: 'New owner', exact: true }).selectOption({ label: 'retiring' });
+  await confirm('Transfer ownership', 'retiring control');
+  expect((await (await guest.request.get('/api/account')).json()).owned).toEqual(['sample']);
+
+  await page.setViewportSize({ width: 375, height: 667 });
+  await retiring.click();
+  await button('Delete account').click();
+  await expect(dialog.getByText('sample', { exact: true })).toBeVisible();
+  await dialog.getByRole('combobox', { name: 'New owner for all owned servers', exact: true }).selectOption({ label: 'creator' });
+  await dialog.getByLabel('Type retiring to confirm deletion').fill('wrong');
+  await expect(button('Delete account')).toBeDisabled();
+  await dialog.getByLabel('Type retiring to confirm deletion').fill('retiring');
+  const profileRequests: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'GET' && request.url().endsWith('/accounts/retiring')) profileRequests.push(request.url());
+  });
+  await confirm('Delete account', 'Deleted retiring');
+  await expect(retiring).toHaveCount(0);
+  expect(profileRequests).toEqual([]);
+  expect((await guest.request.get('/api/servers')).status()).toBe(401);
+  await guest.close();
+  await creator.click();
+  await expect(dialog.getByText('sample', { exact: true })).toBeVisible();
+  await button('Close').click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await button('Back to servers').click();
+  await expect(button('Stop server')).toBeVisible();
+  await page.getByLabel('More server actions').click();
+  await button('Delete server').click();
+  await page.getByRole('button', { name: 'Delete forever' }).click();
+  await expect(page.getByRole('heading', { name: 'No servers yet' })).toBeVisible();
+});

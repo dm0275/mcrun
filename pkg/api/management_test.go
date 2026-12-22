@@ -27,20 +27,7 @@ func TestDashboardAccountManagement(t *testing.T) {
 	if err := local.SetAdmin("tester", testPassword); err != nil {
 		t.Fatal(err)
 	}
-	cookie := loginTestAdmin(t, s, "/auth/login")
-	admin := func(method, path, tag, body string, want int) *httptest.ResponseRecorder {
-		t.Helper()
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.AddCookie(cookie)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("If-Match", tag)
-		rec := httptest.NewRecorder()
-		s.httpServer.Handler.ServeHTTP(rec, req)
-		if rec.Code != want {
-			t.Fatalf("%s %s: got %d want %d: %s", method, path, rec.Code, want, rec.Body)
-		}
-		return rec
-	}
+	admin := dashboardAdmin(t, s)
 	tag := func(name string) string {
 		t.Helper()
 		return admin("GET", "/api/accounts/"+name, "", "", 200).Header().Get("ETag")
@@ -141,5 +128,23 @@ func TestDashboardAccountManagement(t *testing.T) {
 		if secret == "" || strings.Contains(logs.String(), secret) {
 			t.Fatal("missing edit tag or leaked account secret")
 		}
+	}
+}
+
+func dashboardAdmin(t *testing.T, s *Server) func(string, string, string, string, int) *httptest.ResponseRecorder {
+	t.Helper()
+	cookie := loginTestAdmin(t, s, "/auth/login")
+	return func(method, path, tag, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.AddCookie(cookie)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("If-Match", tag)
+		rec := httptest.NewRecorder()
+		s.httpServer.Handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s: got %d want %d: %s", method, path, rec.Code, want, rec.Body)
+		}
+		return rec
 	}
 }

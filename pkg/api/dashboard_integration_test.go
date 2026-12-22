@@ -33,6 +33,9 @@ func TestDashboardIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := server.access.local.SetAccount("retiring", testPassword, "creator"); err != nil {
+		t.Fatal(err)
+	}
 	httpServer := httptest.NewServer(server.httpServer.Handler)
 	defer httpServer.Close()
 

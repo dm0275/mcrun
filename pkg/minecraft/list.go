@@ -150,3 +150,28 @@ func AccountInventory() ([]ServerInfo, error) {
 	}
 	return visible, nil
 }
+
+// AccessInventory includes hidden worlds so deletion cannot orphan their grants.
+// A missing or inconsistent ownership record blocks the operation.
+func AccessInventory() ([]ServerInfo, map[string]bool, error) {
+	dir, err := McRunHomeDir()
+	if err != nil {
+		return nil, nil, err
+	}
+	ignored, err := ignoredWorlds(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	worlds, err := readInventory(false, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, w := range worlds {
+		for _, member := range w.Metadata.Assigned {
+			if member.Issuer == "" || member.Subject == "" {
+				return nil, nil, errors.New("incomplete world assignment")
+			}
+		}
+	}
+	return worlds, ignored, nil
+}

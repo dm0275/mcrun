@@ -103,6 +103,10 @@ func usageFor(owner auth.Principal) *accountUsage {
 }
 
 func (s *Server) accountDetails(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodDelete && r.PathValue("username") != "" {
+		s.manageAccess(w, r, true)
+		return
+	}
 	if r.Method == http.MethodPatch && r.PathValue("username") != "" {
 		s.access.manageAccount(w, r)
 		return
@@ -164,7 +168,7 @@ func (s *Server) accountDetails(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 401, "sign in to continue")
 		return
 	}
-	if profile.EditTag != "" && id.Role != auth.Admin && !profile.Pending {
+	if profile.EditTag != "" && id.Role != auth.Admin {
 		w.Header().Set("ETag", profile.EditTag)
 	}
 	writeJSON(w, 200, detail)
