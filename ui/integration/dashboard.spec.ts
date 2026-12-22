@@ -158,3 +158,90 @@ test('admins inspect local accounts and users change only their own password', a
   await login('player', 'new-test-password');
   await expect(button('Users')).toHaveCount(0);
 });
+
+test('admin invites a player, replaces and revokes links, then resets the active account', async ({ page, browser }) => {
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const password = 'temporary-test-password';
+  await page.getByLabel('Username', { exact: true }).fill('tester');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await button('Sign in').click();
+  await button('New server').click();
+  await page.getByLabel('World name').fill('sample');
+  await button('Create server').click();
+  await expect(page.getByRole('heading', { name: 'sample' })).toBeVisible();
+  await button('Users').click();
+  await button('Create user').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Username', { exact: true }).fill('new-user');
+  await expect(dialog.getByRole('option', { name: 'Admin' })).toHaveCount(0);
+  await dialog.getByRole('checkbox', { name: 'sample' }).check();
+  await dialog.getByLabel('Your administrator password').fill(password);
+  await button('Create invitation').click();
+  const readLink = async () => {
+    await expect(button('Copy link')).toBeVisible();
+    const url = await dialog.locator('code').innerText();
+    expect(url.startsWith(new URL(page.url()).origin + '/#account=')).toBeTruthy();
+    await button('Close').click();
+    return url;
+  };
+  const first = await readLink();
+  const user = page.getByRole('button', { name: /new-user/ });
+  await expect(user).toContainText('Pending activation');
+  const manage = async (action: string) => {
+    await user.click();
+    await button(action).click();
+    await dialog.getByLabel('Your administrator password').fill(password);
+    await button(action).click();
+  };
+  await manage('Revoke link');
+  await expect(dialog.getByRole('status')).toContainText('no longer be used');
+  await button('Close').click();
+  await expect(user).toContainText('Invitation revoked');
+  await manage('Reissue invitation');
+  const invite = await readLink();
+
+  const guest = await browser.newPage({ viewport: { width: 375, height: 667 } });
+  const visits: string[] = [];
+  guest.on('request', request => visits.push(request.url()));
+  await guest.goto(first);
+  await expect(guest.getByRole('alert')).toContainText('invalid');
+  const setPassword = async (url: string, heading: string, next: string) => {
+    await guest.goto(url);
+    await expect(guest.getByRole('heading', { name: heading })).toBeVisible();
+    expect(new URL(guest.url()).hash).toBe('');
+    await guest.getByLabel('New password', { exact: true }).fill(next);
+    await guest.getByLabel('Confirm new password').fill(next);
+    await guest.getByRole('button', { name: 'Set password' }).click();
+    await expect(guest.getByRole('status')).toContainText('Password saved');
+    await guest.getByRole('button', { name: 'Return to dashboard' }).click();
+  };
+  await setPassword(invite, 'Activate account', 'initial-user-password');
+  const login = async (pass: string) => {
+    await guest.getByLabel('Username', { exact: true }).fill('new-user');
+    await guest.getByLabel('Password', { exact: true }).fill(pass);
+    await guest.getByRole('button', { name: 'Sign in' }).click();
+    await expect(guest.getByRole('button', { name: 'My account' })).toBeVisible();
+    await expect(guest.getByRole('heading', { name: 'sample' })).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Stop server' })).toHaveCount(0);
+  };
+  await login('initial-user-password');
+  await button('Back to servers').click();
+  await button('Users').click();
+  await expect(user).toContainText('Active');
+  await manage('Create reset link');
+  const reset = await readLink();
+  await setPassword(reset, 'Reset password', 'replacement-user-password');
+  await login('replacement-user-password');
+  await guest.goto(reset);
+  await expect(guest.getByRole('alert')).toContainText('invalid');
+  for (const link of [first, invite, reset]) {
+    expect(visits.some(url => url.includes(link.split('#account=')[1]))).toBeFalsy();
+  }
+  await guest.close();
+  await button('Back to servers').click();
+  await page.getByLabel('More server actions').click();
+  await button('Delete server').click();
+  await page.getByRole('button', { name: 'Delete forever' }).click();
+  await expect(page.getByRole('heading', { name: 'No servers yet' })).toBeVisible();
+});

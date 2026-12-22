@@ -6,7 +6,7 @@
 .users-list { border: 1px solid var(--line); border-radius: var(--edge); }
 .users-row {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(4.8rem, 1fr) minmax(4.5rem, 1fr);
+  grid-template-columns: minmax(0, 2fr) 1fr 1fr minmax(8rem, 1.5fr);
   gap: .5rem;
   width: 100%;
   padding: .8rem;
@@ -27,6 +27,12 @@ button.users-row { border: 0; border-top: 1px solid var(--line); border-radius: 
 .profile-actions { display: flex; gap: .6rem; justify-content: flex-end; }
 @media (max-width: 34rem) {
   .profile-list dd { max-width: 100%; }
+  .users-row.muted { display: none; }
   .users-body { padding: .7rem; }
-  .users-row { padding: .6rem .4rem; font-size: .83rem; gap: .25rem; }
+  .users-row { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: .6rem .4rem; font-size: .83rem; gap: .25rem; }
 }
+.invite-worlds { min-width: 0; max-height: 11rem; overflow: auto; border: 1px solid var(--line); }
+.invite-worlds label { flex-direction: row; padding: .2rem 0; }
+.link-controls { display: grid; gap: .7rem; }
+.link-controls .profile-actions { flex-wrap: wrap; justify-content: start; }
+.account-link { padding: .7rem; background: var(--stone); user-select: all; }

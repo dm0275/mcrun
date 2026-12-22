@@ -50,7 +50,10 @@ type credential struct {
 	Salt     []byte `json:"salt"`
 	Hash     []byte `json:"hash"`
 	// Remember whether promotion requires a reset without storing the length.
-	PlayerOnly bool `json:"playerOnly,omitempty"`
+	PlayerOnly  bool   `json:"playerOnly,omitempty"`
+	Pending     bool   `json:"pending,omitempty"`
+	LinkDigest  []byte `json:"linkDigest,omitempty"`
+	LinkExpires int64  `json:"linkExpires,omitempty"`
 }
 
 // Local credentials use Argon2id with 64 MiB, three passes and two lanes.
@@ -77,20 +80,35 @@ func (l Local) MinimumPasswordLength(role string) (int, error) {
 	return policy.Player.MinPasswordLength, nil
 }
 
-// List returns only usable local identities. Invalid files, symlinks and
+// LocalAccount includes invitation state, but never a password or link digest.
+type LocalAccount struct {
+	Identity
+	Pending     bool
+	LinkExpires int64
+}
+
+func (l Local) Account(username string) (LocalAccount, bool) {
+	c, ok := l.read(username)
+	if !ok {
+		return LocalAccount{}, false
+	}
+	return LocalAccount{c.identity(username), c.Pending, c.LinkExpires}, true
+}
+
+// List includes pending invitations. Invalid files, symlinks and
 // temporary writes are excluded by the same checks used at login.
-func (l Local) List() ([]Identity, error) {
+func (l Local) List() ([]LocalAccount, error) {
 	entries, err := os.ReadDir(l.Directory)
 	if err != nil {
 		return nil, err
 	}
-	result := []Identity{}
+	result := []LocalAccount{}
 	for _, entry := range entries {
 		name, matched := strings.CutPrefix(entry.Name(), ".admin-")
 		if !matched || !strings.HasSuffix(name, ".json") {
 			continue
 		}
-		if id, ok := l.Lookup(strings.TrimSuffix(name, ".json")); ok {
+		if id, ok := l.Account(strings.TrimSuffix(name, ".json")); ok {
 			result = append(result, id)
 		}
 	}
@@ -126,6 +144,22 @@ func (l Local) ChangePassword(id Identity, revision, password string) error {
 	return l.setPassword(id.Username, password, id.Role, &id, revision)
 }
 
+func (l Local) passwordCredential(password, role string) (credential, error) {
+	minimum, err := l.MinimumPasswordLength(role)
+	if err != nil {
+		return credential{}, err
+	}
+	length := utf8.RuneCountInString(password)
+	if length < minimum || len(password) > 1024 || !utf8.ValidString(password) || strings.IndexFunc(password, unicode.IsSpace) >= 0 {
+		return credential{}, fmt.Errorf("%w, choose a password of at least %d characters and at most 1024 bytes, without spaces or other whitespace", ErrPasswordPolicy, minimum)
+	}
+	c := credential{Version: 2, Subject: rand.Text(), Role: role, Salt: make([]byte, 16)}
+	rand.Read(c.Salt)
+	c.Hash = hash(password, c.Salt)
+	c.PlayerOnly = length < defaultPasswordLength
+	return c, nil
+}
+
 func (l Local) setPassword(username, password, role string, expected *Identity, revision string) error {
 	if !ValidRole(role) {
 		return errors.New("choose admin, creator, operator or player")
@@ -134,21 +168,13 @@ func (l Local) setPassword(username, password, role string, expected *Identity, 
 	if err != nil {
 		return err
 	}
-	minimum, err := l.MinimumPasswordLength(role)
+	c, err := l.passwordCredential(password, role)
 	if err != nil {
 		return err
-	}
-	length := utf8.RuneCountInString(password)
-	if length < minimum || len(password) > 1024 || !utf8.ValidString(password) || strings.IndexFunc(password, unicode.IsSpace) >= 0 {
-		return fmt.Errorf("%w, choose a password of at least %d characters and at most 1024 bytes, without spaces or other whitespace", ErrPasswordPolicy, minimum)
 	}
 	if err := os.MkdirAll(l.Directory, 0700); err != nil {
 		return err
 	}
-	c := credential{Version: 2, Subject: rand.Text(), Role: role, Salt: make([]byte, 16)}
-	rand.Read(c.Salt)
-	c.Hash = hash(password, c.Salt)
-	c.PlayerOnly = length < defaultPasswordLength
 	unlock, err := l.lockAccounts()
 	if err != nil {
 		return err
@@ -180,7 +206,7 @@ func (l Local) ChangeRole(username, role string) error {
 	}
 	defer unlock()
 	c, ok := l.read(username)
-	if !ok {
+	if !ok || c.Pending {
 		return errors.New("account unavailable")
 	}
 	if c.PlayerOnly && role != Player {
@@ -192,6 +218,11 @@ func (l Local) ChangeRole(username, role string) error {
 
 func (l Local) save(path string, c credential) error {
 	c.Revision = rand.Text()
+	c.LinkDigest, c.LinkExpires = nil, 0
+	return l.writeCredential(path, c)
+}
+
+func (l Local) writeCredential(path string, c credential) error {
 	f, err := os.CreateTemp(l.Directory, ".admin-*")
 	if err != nil {
 		return err
@@ -231,7 +262,14 @@ func (l Local) read(username string) (credential, bool) {
 	}
 	data, err := os.ReadFile(path)
 	var c credential
-	if err != nil || json.Unmarshal(data, &c) != nil || len(c.Salt) != 16 || len(c.Hash) != 32 {
+	if err != nil || json.Unmarshal(data, &c) != nil {
+		return credential{}, false
+	}
+	if c.Pending {
+		if c.Version != 2 || c.Role == Admin || len(c.Salt) != 0 || len(c.Hash) != 0 {
+			return credential{}, false
+		}
+	} else if len(c.Salt) != 16 || len(c.Hash) != 32 {
 		return credential{}, false
 	}
 	if c.PlayerOnly && (c.Version != 2 || c.Role != Player) {
@@ -249,7 +287,8 @@ func (l Local) read(username string) (credential, bool) {
 
 func (l Local) Authenticate(username, password string) (Identity, string, bool) {
 	c, ok := l.read(username)
-	if !ok {
+	if !ok || c.Pending {
+		ok = false
 		// Spend the same password hashing work for unknown usernames.
 		c.Salt = make([]byte, 16)
 		c.Hash = make([]byte, 32)
@@ -282,5 +321,5 @@ func (l Local) Current(id Identity, revision string) bool {
 		return false
 	}
 	c, ok := l.read(id.Username)
-	return ok && c.Subject == id.Subject && c.Role == id.Role && c.Revision == revision
+	return ok && !c.Pending && c.Subject == id.Subject && c.Role == id.Role && c.Revision == revision
 }

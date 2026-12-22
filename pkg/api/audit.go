@@ -41,7 +41,7 @@ func (w *auditResponse) WriteHeader(code int) {
 
 func auditAction(path string) string {
 	switch path {
-	case "/account/password", "/auth/login", "/auth/logout", "/servers":
+	case "/account-links", "/auth/link/inspect", "/auth/link/redeem", "/account/password", "/auth/login", "/auth/logout", "/servers":
 		return strings.TrimPrefix(path, "/")
 	}
 	if strings.HasPrefix(path, "/imports/prism") {

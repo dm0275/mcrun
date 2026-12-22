@@ -78,7 +78,10 @@ The [router](../../pkg/api/server.go) uses the following paths relative to `API`
 | POST | `/auth/logout` | Revoke the current session and clear its cookie |
 | GET | `/account` | Read your own profile, visible owned and assigned worlds, permissions, limits and usage. Unknown usage values are null. |
 | POST | `/account/password` | Local users send JSON with `currentPassword` and `newPassword`. Success returns 204 and revokes all sessions. Incorrect current passwords return 403, policy violations 422 and throttled checks 429. |
-| GET | `/accounts` | Admins list local usernames, roles and issuers. |
+| GET | `/accounts` | Admins list local usernames, roles, issuers and optional `pending` and `linkExpires` fields. Expiry is in Unix seconds. |
+| POST | `/account-links` | Local admins send `currentPassword`, `username` and `action`. Use `invite` with a non-admin `role` and optional `worlds` array, `reissue` for pending users, `reset` for active users or `revoke`. Issuance returns `token` and `expires` once. Revocation returns 204. |
+| POST | `/auth/link/inspect` | Send a valid `token` in JSON to see the account, role, pending status, expiry and password minimum. No session required. |
+| POST | `/auth/link/redeem` | Send `token` and `password` in JSON. Success consumes the link and returns 204 without signing in. Invalid or expired links return 400. Invalid passwords return 422. |
 | GET | `/accounts/{username}` | Admins inspect a local account's read-only profile. |
 | GET | `/capabilities` | Read LAN discovery support and game host |
 | GET | `/servers` | List visible worlds with effective capabilities for each |

@@ -119,7 +119,7 @@ export default function Dashboard() {
               <button className="btn-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
               <details>
                 <summary>Need an account?</summary>
-                <p>Ask the host administrator to create or reset your account. To provision the first admin, run this on the Docker host.</p>
+                <p>Ask an administrator for an invitation or password reset link. To provision the first admin, run this on the Docker host.</p>
                 <code>docker compose exec mcrun mcrun admin set admin</code>
               </details>
             </form>

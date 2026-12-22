@@ -15,13 +15,15 @@ import (
 )
 
 type accountSummary struct {
-	Username string `json:"username"`
-	Issuer   string `json:"issuer"`
-	Role     string `json:"role"`
+	Username    string `json:"username"`
+	Issuer      string `json:"issuer"`
+	Role        string `json:"role"`
+	Pending     bool   `json:"pending,omitempty"`
+	LinkExpires int64  `json:"linkExpires,omitempty"`
 }
 
-func summary(id auth.Identity) accountSummary {
-	return accountSummary{id.Username, id.Issuer, id.Role}
+func summary(id auth.LocalAccount) accountSummary {
+	return accountSummary{id.Username, id.Issuer, id.Role, id.Pending, id.LinkExpires}
 }
 
 func (a *accessControl) listAccounts(w http.ResponseWriter, r *http.Request) {
@@ -105,14 +107,14 @@ func (s *Server) accountDetails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viewer := identity(r)
-	id := viewer
+	profile := auth.LocalAccount{Identity: viewer}
 	if username := r.PathValue("username"); username != "" {
 		if viewer.Role != auth.Admin {
 			deny(w)
 			return
 		}
 		var ok bool
-		id, ok = s.access.local.Lookup(username)
+		profile, ok = s.access.local.Account(username)
 		if !ok {
 			writeError(w, 404, "account unavailable")
 			return
@@ -126,7 +128,8 @@ func (s *Server) accountDetails(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 429, "account details busy, try again shortly")
 		return
 	}
-	detail := accountDetails{accountSummary: summary(id), Role: s.access.policy.For(id.Role), Owned: []string{}, Assigned: []string{}}
+	id := profile.Identity
+	detail := accountDetails{accountSummary: summary(profile), Role: s.access.policy.For(id.Role), Owned: []string{}, Assigned: []string{}}
 	if id.Issuer == auth.LocalIssuer {
 		minimum, err := s.access.local.MinimumPasswordLength(id.Role)
 		if err != nil {

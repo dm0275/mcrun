@@ -94,7 +94,7 @@ func (a *accessControl) protect(next http.Handler) http.Handler {
 			}
 			next.ServeHTTP(w, r)
 			return
-		case "/healthz", "/auth/login":
+		case "/healthz", "/auth/login", "/auth/link/inspect", "/auth/link/redeem":
 			next.ServeHTTP(w, r)
 			return
 		case "/lan-worlds":

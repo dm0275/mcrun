@@ -324,6 +324,8 @@ export function worldAccess(world: string, change?: { username: string; method: 
 }
 
 export interface AccountSummary {
+  pending?: boolean;
+  linkExpires?: number;
   username: string;
   role: string;
   issuer: string;
@@ -355,4 +357,30 @@ export function changePassword(currentPassword: string, newPassword: string) {
   return request<void>('/account/password', {
     method: 'POST', body: JSON.stringify({ currentPassword, newPassword }),
   });
+}
+
+export type LinkAction = 'invite' | 'reissue' | 'reset' | 'revoke';
+
+export function manageAccountLink(input: {
+  action: LinkAction;
+  username: string;
+  role?: string;
+  worlds?: string[];
+  currentPassword: string;
+}) {
+  return request<{ token?: string; expires?: number }>('/account-links', {
+    method: 'POST', body: JSON.stringify(input),
+  });
+}
+
+export interface LinkInfo extends AccountSummary {
+  minimumPasswordLength: number;
+}
+
+export function inspectAccountLink(token: string, signal: AbortSignal) {
+  return request<LinkInfo>('/auth/link/inspect', { method: 'POST', body: JSON.stringify({ token }), signal });
+}
+
+export function redeemAccountLink(token: string, password: string) {
+  return request<void>('/auth/link/redeem', { method: 'POST', body: JSON.stringify({ token, password }) });
 }
