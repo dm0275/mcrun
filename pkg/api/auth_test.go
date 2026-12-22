@@ -60,7 +60,7 @@ func TestManagementRequiresSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, prefix := range []string{"", "/api"} {
-		for _, path := range []string{"/servers", "/servers/demo/logs", "/servers/demo/prism-pack", "/servers/demo/rcon", "/servers/demo/stop", "/servers/demo", "/imports/prism", "/imports/prism/id", "/mods/modrinth/search", "/capabilities", "/auth/session", "/lan-worlds"} {
+		for _, path := range []string{"/servers", "/servers/demo/logs", "/servers/demo/prism-pack", "/servers/demo/rcon", "/servers/demo/stop", "/servers/demo", "/imports/prism", "/imports/prism/id", "/mods/modrinth/search", "/capabilities", "/auth/session", "/account", "/accounts", "/accounts/tester", "/account/password", "/lan-worlds"} {
 			for _, method := range []string{"GET", "POST", "PATCH", "DELETE"} {
 				res := prismTestRequest(s, method, prefix+path, "", nil)
 				if res.Code != 401 {
@@ -108,6 +108,9 @@ func TestManagementRequiresSession(t *testing.T) {
 	}
 	request("GET", "/api/servers", cookie, "", 401)
 	cookie = loginTestAdmin(t, s, "/auth/login")
+	if err := s.access.local.SetAdmin("backup", testPassword); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.access.local.RemoveAccount("tester"); err != nil {
 		t.Fatal(err)
 	}

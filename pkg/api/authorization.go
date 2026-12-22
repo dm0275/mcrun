@@ -94,6 +94,22 @@ func (s *Server) visibleServers(id auth.Identity, servers []minecraft.ServerInfo
 	return result
 }
 
+func (a *accessControl) canAssign(role string) bool {
+	return role != auth.Admin && a.policy.For(role).Allows("view.assigned")
+}
+
+// Clear stale local references on an explicit grant to a reused username.
+// Other issuers can have the same display name.
+func removeAssignment(members []auth.Principal, username string) []auth.Principal {
+	return slices.DeleteFunc(members, func(p auth.Principal) bool {
+		return p.Issuer == auth.LocalIssuer && p.Username == username
+	})
+}
+
+func grantAssignment(members []auth.Principal, member auth.Principal) []auth.Principal {
+	return append(removeAssignment(members, member.Username), member)
+}
+
 func (s *Server) handleAccess(w http.ResponseWriter, r *http.Request, world string) {
 	var change struct {
 		Username string `json:"username"`
@@ -123,17 +139,16 @@ func (s *Server) handleAccess(w http.ResponseWriter, r *http.Request, world stri
 		return
 	}
 	if r.Method != http.MethodGet {
-		// Removal must work even after a local account has been deleted.
-		meta.Assigned = slices.DeleteFunc(meta.Assigned, func(p auth.Principal) bool {
-			return p.Issuer == auth.LocalIssuer && p.Username == change.Username
-		})
 		if r.Method == http.MethodPost {
-			member, ok := s.access.local.Lookup(change.Username)
-			if !ok || member.Role == auth.Admin || meta.Owner != nil && member.Matches(*meta.Owner) {
-				writeError(w, 400, "choose an existing non-admin account other than the owner")
+			member, ok := s.access.local.Account(change.Username)
+			if !ok || member.Suspended || !s.access.canAssign(member.Role) || meta.Owner != nil && member.Matches(*meta.Owner) {
+				writeError(w, 400, "choose an eligible non-admin account other than the owner")
 				return
 			}
-			meta.Assigned = append(meta.Assigned, member.Principal)
+			meta.Assigned = grantAssignment(meta.Assigned, member.Principal)
+		} else {
+			// Removal must work even after a local account has been deleted.
+			meta.Assigned = removeAssignment(meta.Assigned, change.Username)
 		}
 		if err := minecraft.SaveAssignments(world, meta.Assigned); err != nil {
 			writeError(w, 500, "could not save assignments")

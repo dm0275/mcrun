@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -49,7 +50,11 @@ type credential struct {
 	Salt     []byte `json:"salt"`
 	Hash     []byte `json:"hash"`
 	// Remember whether promotion requires a reset without storing the length.
-	PlayerOnly bool `json:"playerOnly,omitempty"`
+	PlayerOnly  bool   `json:"playerOnly,omitempty"`
+	Pending     bool   `json:"pending,omitempty"`
+	Suspended   bool   `json:"suspended,omitempty"`
+	LinkDigest  []byte `json:"linkDigest,omitempty"`
+	LinkExpires int64  `json:"linkExpires,omitempty"`
 }
 
 // Local credentials use Argon2id with 64 MiB, three passes and two lanes.
@@ -76,7 +81,89 @@ func (l Local) MinimumPasswordLength(role string) (int, error) {
 	return policy.Player.MinPasswordLength, nil
 }
 
+// LocalAccount includes invitation state, but never a password or link digest.
+type LocalAccount struct {
+	Identity
+	Pending     bool
+	Suspended   bool
+	LinkExpires int64
+	EditTag     string `json:"-"`
+}
+
+func (l Local) Account(username string) (LocalAccount, bool) {
+	c, ok := l.read(username)
+	if !ok {
+		return LocalAccount{}, false
+	}
+	return LocalAccount{Identity: c.identity(username), Pending: c.Pending, Suspended: c.Suspended, LinkExpires: c.LinkExpires, EditTag: c.editTag()}, true
+}
+
+// List includes pending invitations. Invalid files, symlinks and
+// temporary writes are excluded by the same checks used at login.
+func (l Local) List() ([]LocalAccount, error) {
+	entries, err := os.ReadDir(l.Directory)
+	if err != nil {
+		return nil, err
+	}
+	result := []LocalAccount{}
+	for _, entry := range entries {
+		name, matched := strings.CutPrefix(entry.Name(), ".admin-")
+		if !matched || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		if id, ok := l.Account(strings.TrimSuffix(name, ".json")); ok {
+			result = append(result, id)
+		}
+	}
+	return result, nil
+}
+
+// Atomic rename protects readers. Serialize read-modify-write operations
+// across the CLI and API so a password change cannot undo a revocation.
+func (l Local) lockAccounts() (func(), error) {
+	f, err := os.OpenFile(filepath.Join(l.Directory, ".accounts.lock"), os.O_CREATE|os.O_RDONLY|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+var (
+	ErrAccountChanged = errors.New("account changed, sign in again")
+	ErrPasswordPolicy = errors.New("password does not meet the account policy")
+)
+
 func (l Local) SetAccount(username, password, role string) error {
+	return l.setPassword(username, password, role, nil, "")
+}
+
+// ChangePassword requires a freshly authenticated identity and revision.
+// Unlike CLI provisioning, it cannot create an account or change its role.
+func (l Local) ChangePassword(id Identity, revision, password string) error {
+	return l.setPassword(id.Username, password, id.Role, &id, revision)
+}
+
+func (l Local) passwordCredential(password, role string) (credential, error) {
+	minimum, err := l.MinimumPasswordLength(role)
+	if err != nil {
+		return credential{}, err
+	}
+	length := utf8.RuneCountInString(password)
+	if length < minimum || len(password) > 1024 || !utf8.ValidString(password) || strings.IndexFunc(password, unicode.IsSpace) >= 0 {
+		return credential{}, fmt.Errorf("%w, choose a password of at least %d characters and at most 1024 bytes, without spaces or other whitespace", ErrPasswordPolicy, minimum)
+	}
+	c := credential{Version: 2, Subject: rand.Text(), Role: role, Salt: make([]byte, 16)}
+	rand.Read(c.Salt)
+	c.Hash = hash(password, c.Salt)
+	c.PlayerOnly = length < defaultPasswordLength
+	return c, nil
+}
+
+func (l Local) setPassword(username, password, role string, expected *Identity, revision string) error {
 	if !ValidRole(role) {
 		return errors.New("choose admin, creator, operator or player")
 	}
@@ -84,24 +171,31 @@ func (l Local) SetAccount(username, password, role string) error {
 	if err != nil {
 		return err
 	}
-	minimum, err := l.MinimumPasswordLength(role)
+	c, err := l.passwordCredential(password, role)
 	if err != nil {
 		return err
-	}
-	length := utf8.RuneCountInString(password)
-	if length < minimum || len(password) > 1024 || !utf8.ValidString(password) || strings.IndexFunc(password, unicode.IsSpace) >= 0 {
-		return fmt.Errorf("choose a password of at least %d characters and at most 1024 bytes, without spaces or other whitespace", minimum)
 	}
 	if err := os.MkdirAll(l.Directory, 0700); err != nil {
 		return err
 	}
-	c := credential{Version: 2, Subject: rand.Text(), Role: role, Salt: make([]byte, 16)}
-	if old, ok := l.read(username); ok {
-		c.Subject = old.Subject
+	unlock, err := l.lockAccounts()
+	if err != nil {
+		return err
 	}
-	rand.Read(c.Salt)
-	c.Hash = hash(password, c.Salt)
-	c.PlayerOnly = length < defaultPasswordLength
+	defer unlock()
+	old, ok := l.read(username)
+	if expected != nil && (!ok || old.Suspended || old.identity(username) != *expected || old.Revision != revision) {
+		return ErrAccountChanged
+	}
+	if ok {
+		if role != Admin {
+			if err := l.checkAdminLoss(old); err != nil {
+				return err
+			}
+		}
+		c.Subject = old.Subject
+		c.Suspended = old.Suspended
+	}
 	return l.save(path, c)
 }
 
@@ -115,19 +209,39 @@ func (l Local) ChangeRole(username, role string) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := l.lockAccounts()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	c, ok := l.read(username)
-	if !ok {
+	if !ok || c.Pending {
 		return errors.New("account unavailable")
 	}
-	if c.PlayerOnly && role != Player {
-		return fmt.Errorf("this player needs a longer password for promotion: use account set %s --role %s", username, role)
+	if role != Admin {
+		if err := l.checkAdminLoss(c); err != nil {
+			return err
+		}
 	}
-	c.Version, c.Role = 2, role
+	if err := c.changeRole(role); err != nil {
+		return fmt.Errorf("%w. Use account set %s --role %s", err, username, role)
+	}
 	return l.save(path, c)
 }
 
 func (l Local) save(path string, c credential) error {
+	// Older builds must reject suspended credentials, even if they ignore
+	// the new JSON field. Active accounts retain the existing file format.
+	c.Version = 2
+	if c.Suspended {
+		c.Version = suspendedVersion
+	}
 	c.Revision = rand.Text()
+	c.LinkDigest, c.LinkExpires = nil, 0
+	return l.writeCredential(path, c)
+}
+
+func (l Local) writeCredential(path string, c credential) error {
 	f, err := os.CreateTemp(l.Directory, ".admin-*")
 	if err != nil {
 		return err
@@ -148,6 +262,16 @@ func (l Local) RemoveAccount(username string) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := l.lockAccounts()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if c, ok := l.read(username); ok {
+		if err := l.checkAdminLoss(c); err != nil {
+			return err
+		}
+	}
 	return os.Remove(path)
 }
 
@@ -162,17 +286,27 @@ func (l Local) read(username string) (credential, bool) {
 	}
 	data, err := os.ReadFile(path)
 	var c credential
-	if err != nil || json.Unmarshal(data, &c) != nil || len(c.Salt) != 16 || len(c.Hash) != 32 {
+	if err != nil || json.Unmarshal(data, &c) != nil {
 		return credential{}, false
 	}
-	if c.PlayerOnly && (c.Version != 2 || c.Role != Player) {
+	if c.Suspended != (c.Version == suspendedVersion) || (c.Suspended && (c.Pending || c.LinkExpires != 0 || len(c.LinkDigest) != 0)) {
+		return credential{}, false
+	}
+	if c.Pending {
+		if c.Version != 2 || c.Role == Admin || len(c.Salt) != 0 || len(c.Hash) != 0 {
+			return credential{}, false
+		}
+	} else if len(c.Salt) != 16 || len(c.Hash) != 32 {
+		return credential{}, false
+	}
+	if c.PlayerOnly && (c.Version == 1 || c.Role != Player) {
 		return credential{}, false
 	}
 	if c.Version == 1 {
 		c.Revision = string(c.Salt)
 		c.Role = Admin
 		c.Subject = "legacy:" + username
-	} else if c.Version != 2 || c.Revision == "" || c.Subject == "" || !ValidRole(c.Role) {
+	} else if (c.Version != 2 && c.Version != suspendedVersion) || c.Revision == "" || c.Subject == "" || !ValidRole(c.Role) {
 		return credential{}, false
 	}
 	return c, true
@@ -180,7 +314,8 @@ func (l Local) read(username string) (credential, bool) {
 
 func (l Local) Authenticate(username, password string) (Identity, string, bool) {
 	c, ok := l.read(username)
-	if !ok {
+	if !ok || c.Pending || c.Suspended {
+		ok = false
 		// Spend the same password hashing work for unknown usernames.
 		c.Salt = make([]byte, 16)
 		c.Hash = make([]byte, 32)
@@ -203,6 +338,8 @@ func (l Local) Lookup(username string) (Identity, bool) {
 	return c.identity(username), true
 }
 
+// Suspended owners still exist for world assignments and quota accounting.
+// Authenticate and Current separately enforce access to the dashboard.
 func (l Local) Resolve(p Principal) (Identity, bool) {
 	id, ok := l.Lookup(p.Username)
 	return id, ok && id.Matches(p)
@@ -213,5 +350,5 @@ func (l Local) Current(id Identity, revision string) bool {
 		return false
 	}
 	c, ok := l.read(id.Username)
-	return ok && c.Subject == id.Subject && c.Role == id.Role && c.Revision == revision
+	return ok && !c.Pending && !c.Suspended && c.Subject == id.Subject && c.Role == id.Role && c.Revision == revision
 }

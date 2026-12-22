@@ -1,13 +1,32 @@
-import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AccountDialog, Users } from './Accounts';
 import App, { WorldLandscape } from './App';
 import { Identity, getSession, signIn, signOut } from './api';
 
 // Remount with an empty inventory and mutation cache on any account change.
-function Workspace({ account, identity }: { account: ReactNode; identity: Identity }) {
+function Workspace({ identity, error, busy, logout, onChanged }: {
+  identity: Identity; error: string; busy: boolean; logout: () => void; onChanged: () => void;
+}) {
+  const [showUsers, setShowUsers] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
   const [client] = useState(() => new QueryClient());
   useEffect(() => () => client.clear(), [client]);
-  return <QueryClientProvider client={client}><App account={account} identity={identity} /></QueryClientProvider>;
+  const admin = identity.role === 'admin';
+  const account = (
+    <div className="account">
+      {error && <span className="error" role="alert">{error}</span>}
+      {admin && <button type="button" onClick={() => setShowUsers(true)}>Users</button>}
+      <button type="button" aria-label="My account" title="My account" onClick={() => setShowProfile(true)}>
+        {identity.username ?? identity.subject} · {identity.role}
+      </button>
+      <button type="button" disabled={busy} onClick={logout}>Sign out</button>
+    </div>
+  );
+  return <QueryClientProvider client={client}>
+    {admin && showUsers ? <Users onBack={() => setShowUsers(false)} /> : <App account={account} identity={identity} />}
+    {showProfile && <AccountDialog onClose={() => setShowProfile(false)} onChanged={onChanged} />}
+  </QueryClientProvider>;
 }
 
 export default function Dashboard() {
@@ -21,6 +40,8 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const [notice, setNotice] = useState('');
+
   useEffect(() => {
     const expire = () => {
       void client.cancelQueries({ queryKey: ['session'] });
@@ -32,6 +53,7 @@ export default function Dashboard() {
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setNotice('');
     const data = new FormData(event.currentTarget);
     setBusy(true);
     setError('');
@@ -61,13 +83,13 @@ export default function Dashboard() {
   }
 
   if (session.data) {
-    return <Workspace identity={session.data} key={JSON.stringify([session.data.issuer, session.data.subject])} account={
-      <div className="account">
-        {error && <span className="error" role="alert">{error}</span>}
-        <span className="muted">{session.data.username ?? session.data.subject} · {session.data.role}</span>
-        <button type="button" disabled={busy} onClick={logout}>Sign out</button>
-      </div>
-    } />;
+    return <Workspace identity={session.data} key={JSON.stringify([session.data.issuer, session.data.subject, session.data.role])}
+      error={error} busy={busy} logout={logout} onChanged={() => {
+        void client.cancelQueries({ queryKey: ['session'] });
+        client.setQueryData(['session'], null);
+        setError('');
+        setNotice('Password changed. Sign in with your new password.');
+      }} />;
   }
 
   return (
@@ -90,13 +112,14 @@ export default function Dashboard() {
             </>
           ) : (
             <form onSubmit={login}>
+              {notice && <p role="status">{notice}</p>}
               <label>Username<input name="username" autoComplete="username" autoCapitalize="none" required /></label>
               <label>Password<input type="password" name="password" autoComplete="current-password" required /></label>
               {error && <p className="error" role="alert">{error}</p>}
               <button className="btn-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
               <details>
                 <summary>Need an account?</summary>
-                <p>Ask the host administrator to create or reset your account. To provision the first admin, run this on the Docker host.</p>
+                <p>Ask an administrator for an invitation or password reset link. To provision the first admin, run this on the Docker host.</p>
                 <code>docker compose exec mcrun mcrun admin set admin</code>
               </details>
             </form>

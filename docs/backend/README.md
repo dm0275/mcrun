@@ -76,6 +76,17 @@ The [router](../../pkg/api/server.go) uses the following paths relative to `API`
 | POST | `/auth/login` | Send JSON with `username` and `password` and receive a session cookie |
 | GET | `/auth/session` | Read the issuer, subject, username, role, capabilities and quotas |
 | POST | `/auth/logout` | Revoke the current session and clear its cookie |
+| GET | `/account` | Read your own profile, visible owned and assigned worlds, permissions, limits and usage. Unknown usage values are null. |
+| POST | `/account/password` | Local users send JSON with `currentPassword` and `newPassword`. Success returns 204 and revokes all sessions. Incorrect current passwords return 403, policy violations 422 and throttled checks 429. |
+| GET | `/accounts` | Admins list local usernames, roles, issuers and optional `pending`, `suspended` and `linkExpires` fields. Expiry is in Unix seconds. |
+| POST | `/account-links` | Local admins send `currentPassword`, `username` and `action`. Use `invite` with a non-admin `role` and optional `worlds` array, `reissue` for pending users, `reset` for active users or `revoke`. For `reissue`, `reset` and `revoke`, send the profile’s quoted `ETag` in `If-Match`. Missing tags return 428 and stale edits return 412. Reopen the profile before retrying. Issuance returns `token` and `expires` once. Revocation returns 204. |
+| POST | `/auth/link/inspect` | Send a valid `token` in JSON to see the account, role, pending status, expiry and password minimum. No session required. |
+| POST | `/auth/link/redeem` | Send `token` and `password` in JSON. Success consumes the link and returns 204 without signing in. Invalid or expired links return 400. Invalid passwords return 422. |
+| GET | `/accounts/{username}` | Admins inspect a local profile. Non-admin accounts include an `ETag` response header for edits. |
+| PATCH | `/accounts/{username}` | Local admins send the quoted account tag in `If-Match` and JSON with `currentPassword` and `action`. Use `role` with a `role` value of `player`, `operator` or `creator`, or use `suspend` or `reactivate` without a role. Success returns 204 and revokes sessions and reset links. Missing tags return 428, stale edits 412 and a short password blocking promotion 422. |
+| GET | `/accounts/{username}/access` | Local admins review a non-admin account’s visible owned, assigned, available and administrator-controlled servers, eligible recipients and hidden counts. Compare `accountTag` with the profile tag. Use this response’s separate `ETag` for access changes and deletion. |
+| PATCH | `/accounts/{username}/access` | Send the access tag in `If-Match` and JSON with `currentPassword`, `world` and `action`. Use `assign`, `revoke`, `adopt` (take ownership from administrator control) or `transfer`. For transfer, specify `disposition` of `admin` or `transfer` with a `recipient` username. |
+| DELETE | `/accounts/{username}` | Send the access tag in `If-Match` and JSON with `currentPassword`, `confirmation` matching the username and `disposition` as above. Applies to all owned servers, including hidden ones. Clears assignments and removes the account. Both writes return 204 on success, 428 for missing tags, 412 for stale edits, 409 for an ineligible change or unreliable inventory and 422 for failed quota checks. |
 | GET | `/capabilities` | Read LAN discovery support and game host |
 | GET | `/servers` | List visible worlds with effective capabilities for each |
 | POST | `/servers` | Provision and start a world |

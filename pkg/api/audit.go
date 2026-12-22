@@ -14,12 +14,18 @@ type auditKey struct{}
 // Record only selected fields. Raw URLs can contain upload tokens, and
 // request bodies can contain passwords or sensitive console commands.
 type auditEvent struct {
-	Actor  auth.Principal `json:"actor"`
-	Method string         `json:"method"`
-	Action string         `json:"action"`
-	World  string         `json:"world,omitempty"`
-	Target string         `json:"target,omitempty"`
-	Status int            `json:"status"`
+	Actor          auth.Principal `json:"actor"`
+	Method         string         `json:"method"`
+	Action         string         `json:"action"`
+	World          string         `json:"world,omitempty"`
+	Worlds         []string       `json:"worlds,omitempty"`
+	HiddenOwned    int            `json:"hiddenOwned,omitempty"`
+	HiddenAssigned int            `json:"hiddenAssigned,omitempty"`
+	Disposition    string         `json:"disposition,omitempty"`
+	Recipient      string         `json:"recipient,omitempty"`
+	Target         string         `json:"target,omitempty"`
+	Role           string         `json:"role,omitempty"`
+	Status         int            `json:"status"`
 }
 
 func audit(r *http.Request) *auditEvent {
@@ -41,7 +47,7 @@ func (w *auditResponse) WriteHeader(code int) {
 
 func auditAction(path string) string {
 	switch path {
-	case "/auth/login", "/auth/logout", "/servers":
+	case "/account-links", "/auth/link/inspect", "/auth/link/redeem", "/account/password", "/auth/login", "/auth/logout", "/servers":
 		return strings.TrimPrefix(path, "/")
 	}
 	if strings.HasPrefix(path, "/imports/prism") {

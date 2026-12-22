@@ -38,6 +38,10 @@ func readServerFile(parent, name string) ([]byte, error) {
 		return nil, err
 	}
 	defer dir.Close()
+	return readServerFileAt(dir, name)
+}
+
+func readServerFileAt(dir serverFileDir, name string) ([]byte, error) {
 	info, err := serverFileInfo(dir, name)
 	if err != nil {
 		return nil, err

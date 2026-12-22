@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  addServerMount, createServer, discardPrismImport, getServerLogs, listServers, updateServer,
+  addServerMount, createServer, discardPrismImport, getServerLogs, listServers, manageAccountLink, updateServer,
 } from '../src/api.ts';
 
 function captureRequest(t, response) {
@@ -75,4 +75,17 @@ test('JSON errors retain the server message', async (t) => {
 test('non-JSON errors fall back to the HTTP status', async (t) => {
   captureRequest(t, new Response('upstream error', { status: 502 }));
   await assert.rejects(listServers(), /Request failed with status 502/);
+});
+
+test('existing-account link changes require the reviewed profile tag and send it only as a header', async (t) => {
+  const request = captureRequest(t, new Response(null, { status: 204 }));
+  for (const action of ['reset', 'reissue', 'revoke']) {
+    assert.throws(() => manageAccountLink({ action, username: 'sam', currentPassword: 'test' }), /Reopen/);
+  }
+  const input = { action: 'revoke', username: 'sam', currentPassword: 'test' };
+  await manageAccountLink(input, '"reviewed"');
+  const { headers, body } = request();
+  assert.equal(headers['If-Match'], '"reviewed"');
+  assert.equal(headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(body), input);
 });

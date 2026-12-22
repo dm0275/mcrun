@@ -158,3 +158,38 @@ func TestPlayerPasswordPolicy(t *testing.T) {
 		t.Fatal("reset and promotion must preserve subject and revoke old sessions")
 	}
 }
+
+func TestAccountSuspensionCLI(t *testing.T) {
+	local := auth.Local{Directory: t.TempDir()}
+	t.Setenv("MCRUN_DIR", local.Directory)
+	const pass = "temporary-test-password"
+	run := func(action, user string) error {
+		cmd := NewCLI().rootCmd
+		cmd.SetArgs([]string{"account", action, user})
+		return cmd.Execute()
+	}
+	if err := local.SetAdmin("first", pass); err != nil {
+		t.Fatal(err)
+	}
+	if run("suspend", "first") == nil {
+		t.Fatal("suspended last administrator")
+	}
+	if err := local.SetAdmin("second", pass); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("suspend", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := local.Authenticate("first", pass); ok {
+		t.Fatal("suspended administrator signed in")
+	}
+	if run("suspend", "second") == nil {
+		t.Fatal("counted suspended administrator")
+	}
+	if err := run("reactivate", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := local.Authenticate("first", pass); !ok {
+		t.Fatal("reactivation failed")
+	}
+}

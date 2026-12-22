@@ -42,7 +42,7 @@ func newAccountCmd(name string) *cobra.Command {
 				return err
 			}
 			auditAccount("set", args[0], role)
-			cmd.Printf("Saved %s account %s. Sign in with the new password.\n", role, args[0])
+			cmd.Printf("Saved %s account %s.\n", role, args[0])
 			return nil
 		},
 	}
@@ -79,6 +79,28 @@ func newAccountCmd(name string) *cobra.Command {
 			return nil
 		},
 	})
+	for _, action := range []string{"suspend", "reactivate"} {
+		description := "Block sign-in and end sessions without removing worlds"
+		if action == "reactivate" {
+			description = "Restore sign-in for a suspended account"
+		}
+		admin.AddCommand(&cobra.Command{
+			Use:   action + " USERNAME",
+			Short: description,
+			Args:  cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				dir, err := minecraft.McRunHomeDir()
+				if err != nil {
+					return err
+				}
+				if err := (auth.Local{Directory: dir}).SetSuspended(args[0], action == "suspend"); err != nil {
+					return err
+				}
+				auditAccount(action, args[0], "")
+				return nil
+			},
+		})
+	}
 	return admin
 }
 
