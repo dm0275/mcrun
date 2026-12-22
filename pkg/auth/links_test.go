@@ -23,6 +23,12 @@ func TestAccountLinks(t *testing.T) {
 		req := LinkRequest{Action: action, Username: "sam"}
 		if action == "invite" {
 			req.Role = Creator
+		} else {
+			account, ok := l.Account(req.Username)
+			if !ok {
+				t.Fatal("missing account")
+			}
+			req.EditTag = account.EditTag
 		}
 		link, err := l.ManageLink(actor, revision, req, nil)
 		if err != nil {
@@ -125,6 +131,9 @@ func TestAccountLinks(t *testing.T) {
 	}
 	issue("invite")
 	invalid(removed)
+	if err := l.SetAdmin("backup", password); err != nil {
+		t.Fatal(err)
+	}
 	if err := l.ChangeRole("root", Player); err != nil {
 		t.Fatal(err)
 	}

@@ -188,6 +188,11 @@ func (l Local) setPassword(username, password, role string, expected *Identity, 
 		return ErrAccountChanged
 	}
 	if ok {
+		if role != Admin {
+			if err := l.checkAdminLoss(old); err != nil {
+				return err
+			}
+		}
 		c.Subject = old.Subject
 		c.Suspended = old.Suspended
 	}
@@ -212,6 +217,11 @@ func (l Local) ChangeRole(username, role string) error {
 	c, ok := l.read(username)
 	if !ok || c.Pending {
 		return errors.New("account unavailable")
+	}
+	if role != Admin {
+		if err := l.checkAdminLoss(c); err != nil {
+			return err
+		}
 	}
 	if err := c.changeRole(role); err != nil {
 		return fmt.Errorf("%w. Use account set %s --role %s", err, username, role)
@@ -257,6 +267,11 @@ func (l Local) RemoveAccount(username string) error {
 		return err
 	}
 	defer unlock()
+	if c, ok := l.read(username); ok {
+		if err := l.checkAdminLoss(c); err != nil {
+			return err
+		}
+	}
 	return os.Remove(path)
 }
 

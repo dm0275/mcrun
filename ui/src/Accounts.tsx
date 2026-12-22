@@ -131,7 +131,7 @@ export function AccountDialog({ username, onClose, onChanged }: DialogProps) {
     queryKey: ['account', username], queryFn: ({ signal }) => getAccount(username, signal),
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
-  const [action, setAction] = useState<'reissue' | 'reset' | 'revoke'>();
+  const [link, setLink] = useState<{ account: AccountDetails; action: 'reissue' | 'reset' | 'revoke' }>();
   const [edit, setEdit] = useState<{ action: AccountAction; target: AccountDetails }>();
   const [access, setAccess] = useState<{ mode: AccessMode; target: AccountDetails }>();
   const [changing, setChanging] = useState(false);
@@ -165,7 +165,7 @@ export function AccountDialog({ username, onClose, onChanged }: DialogProps) {
 
   if (access) return <AccountAccess {...access} onClose={onClose} onCancel={() => setAccess(undefined)} />;
   if (edit) return <AccountEdit {...edit} onClose={onClose} onCancel={() => setEdit(undefined)} />;
-  if (action && account.data) return <LinkDialog account={account.data} action={action} onClose={onClose} />;
+  if (link) return <LinkDialog {...link} onClose={onClose} />;
 
   const target = account.data;
   return (
@@ -183,11 +183,11 @@ export function AccountDialog({ username, onClose, onChanged }: DialogProps) {
               <span className="muted"> · {new Date(target.linkExpires * 1000).toLocaleString()}</span>}</p>
             <div className="profile-actions">
               {!target.pending && <button onClick={() => setEdit({ target, action: 'role' })}>Change role</button>}
-              {target.linkExpires && <button onClick={() => setAction('revoke')}>Revoke link</button>}
-              {target.pending ? <button onClick={() => setAction('reissue')}>Reissue invitation</button>
+              {target.linkExpires && <button onClick={() => setLink({ account: target, action: 'revoke' })}>Revoke link</button>}
+              {target.pending ? <button onClick={() => setLink({ account: target, action: 'reissue' })}>Reissue invitation</button>
                 : target.suspended ? <button className="btn-primary" onClick={() => setEdit({ target, action: 'reactivate' })}>Reactivate account</button>
                 : <>
-                  <button onClick={() => setAction('reset')}>Create reset link</button>
+                  <button onClick={() => setLink({ account: target, action: 'reset' })}>Create reset link</button>
                   <button className="danger-button" onClick={() => setEdit({ target, action: 'suspend' })}>Suspend account</button>
                 </>}
             </div>

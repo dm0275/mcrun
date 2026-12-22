@@ -10,6 +10,7 @@ import (
 const suspendedVersion = 3
 
 var (
+	ErrLastAdmin          = errors.New("cannot remove, demote or suspend the last active administrator")
 	ErrPromotionPassword  = errors.New("the player must set a password of at least 15 characters before promotion")
 	ErrAccountUnavailable = errors.New("account unavailable for this action")
 	ErrStaleEdit          = errors.New("this account changed. Reopen its details and try again")
@@ -75,6 +76,24 @@ func (l Local) ManageAccount(actor Identity, revision, username, tag, action, ro
 	return l.save(path, c)
 }
 
+// checkAdminLoss must run under the account lock, before removing an
+// active administrator's access. Only another usable identity counts.
+func (l Local) checkAdminLoss(c credential) error {
+	if c.Role != Admin || c.Suspended {
+		return nil
+	}
+	users, err := l.List()
+	if err != nil {
+		return err
+	}
+	for _, user := range users {
+		if user.Role == Admin && !user.Suspended && !user.Pending && user.Subject != c.Subject {
+			return nil
+		}
+	}
+	return ErrLastAdmin
+}
+
 // SetSuspended is for host operators, including recovery of admin accounts.
 func (l Local) SetSuspended(username string, suspended bool) error {
 	path, err := l.path(username)
@@ -90,20 +109,9 @@ func (l Local) SetSuspended(username string, suspended bool) error {
 	if !ok || c.Pending || c.Suspended == suspended {
 		return ErrAccountUnavailable
 	}
-	if suspended && c.Role == Admin {
-		users, err := l.List()
-		if err != nil {
+	if suspended {
+		if err := l.checkAdminLoss(c); err != nil {
 			return err
-		}
-		another := false
-		for _, user := range users {
-			if user.Role == Admin && !user.Suspended && user.Subject != c.Subject {
-				another = true
-				break
-			}
-		}
-		if !another {
-			return errors.New("cannot suspend the last active administrator")
 		}
 	}
 	c.Suspended = suspended

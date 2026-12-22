@@ -33,7 +33,7 @@ docker compose exec mcrun mcrun account set sam --role operator
 docker compose exec mcrun mcrun account set lee --role player
 ```
 
-To share a world, sign in as its creator or an administrator. Select the world, open **Access**, enter an existing username and choose **Grant access**. Use **Remove** to revoke the assignment. A creator assigned to another person's world cannot delete it. New worlds created through the API record the signed-in account as owner. Pre-existing and CLI-created worlds have no implicit owner. An admin can assign accounts to a world with saved metadata.
+To share a world, sign in as its creator or an administrator. Select the world, open **Access**, enter an existing username and choose **Grant access**. Use **Remove** to revoke the assignment. New assignments require a non-admin account with `view.assigned`. Suspended users can have access removed and can receive new assignments after reactivation. A creator assigned to another person's world cannot delete it. New worlds created through the API record the signed-in account as owner. Pre-existing and CLI-created worlds have no implicit owner. An admin can assign accounts to a world with saved metadata.
 
 Only grant creator access to people you trust with executable mods and server configuration. An operator with RCON can run powerful game commands. Remove `rcon.assigned` from the operator capabilities if operators only need lifecycle controls, logs and downloads. Restrict host shell and Docker access separately. The host CLI can manage all worlds.
 
@@ -56,6 +56,8 @@ Invitations expire after 24 hours. Select a pending account to **Reissue invitat
 
 For an active non-admin account, select **Create reset link**. Reset links expire after 30 minutes. Issuing a link leaves the existing password and sessions in place. Using the link changes the password, ends all sessions and preserves ownership and assignments. Revoke a link if it was shared by mistake.
 
+If another administrator changes the account or link while your form is open, close the form and reopen the account. Check the username, role and link status again before proceeding.
+
 Anyone with a valid link can set the account password. Keep the entire link private, including the part after `#`. MC Run stores only a digest of the token and its expiry. The dashboard removes the fragment when opened. If you refresh before finishing, reopen the original link. Links can be used only once. Password and role changes invalidate outstanding links.
 
 ## Change a role or suspend access
@@ -70,7 +72,7 @@ Every successful change invalidates existing sessions and reset links. Reactivat
 
 ### Host controls
 
-The host CLI can suspend and reactivate local users, including administrators. The suspend command refuses to suspend the last active administrator. Changing a password or role from the CLI preserves suspension.
+The host CLI can suspend and reactivate local users, including administrators. The CLI refuses to suspend, remove or demote the last active administrator, including through `account set` with a different role. Before retiring an administrator, create or reactivate another one and verify that they can sign in. You can still reset the last administrator’s password with `admin set`. Changing a password or role from the CLI preserves suspension.
 
 ```bash
 docker compose exec mcrun mcrun account suspend sam
@@ -133,7 +135,7 @@ together while preserving the account identity and assigned worlds.
 
 ## Audit events
 
-The API logs sign-ins, sign-outs, writes and failed requests as structured events with the HTTP status, action, authenticated identity and applicable world or target account. An access grant records the acting account, world and recipient. Dashboard role changes record the administrator, target and requested role. Suspension, reactivation and deletion record the administrator and target. Transfers also record the recipient when a new owner is selected. Audit events omit passwords, cookies, upload tokens and console command text. The host CLI logs successful account operations with the effective OS user ID on stderr. Capture the CLI output separately when you use Compose exec. Restrict access to these logs because they contain account and world names.
+The API logs sign-ins, sign-outs, writes and failed requests as structured events with the HTTP status, action, authenticated identity and applicable world or target account. An access grant records the acting account, world and recipient. Invitations record the selected role and any validated server assignments. Account deletion records the ownership decision, affected visible servers and counts of hidden servers. Dashboard role changes record the administrator, target and requested role. Suspension, reactivation and deletion record the administrator and target. Transfers to another user also record the recipient. Audit events omit passwords, cookies, upload tokens and console command text. The host CLI logs successful account operations with the effective OS user ID on stderr. Capture the CLI output separately when you use Compose exec. Restrict access to these logs because they contain account and world names.
 
 ## Configure capabilities and quotas
 

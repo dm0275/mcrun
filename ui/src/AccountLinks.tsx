@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AccountSummary, inspectAccountLink, LinkAction, LinkInfo, listServers, manageAccountLink, redeemAccountLink } from './api';
+import { AccountDetails, AccountSummary, inspectAccountLink, LinkAction, LinkInfo, listServers, manageAccountLink, redeemAccountLink } from './api';
 import { CopyButton } from './CopyButton';
 import { Modal } from './Modal';
 
@@ -47,7 +47,7 @@ function InviteFields() {
 }
 
 export function LinkDialog({ account, action, onClose }: {
-  account?: AccountSummary; action: LinkAction; onClose: () => void;
+  account?: AccountDetails; action: LinkAction; onClose: () => void;
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -68,7 +68,7 @@ export function LinkDialog({ account, action, onClose }: {
       const link = await manageAccountLink({
         action, username, currentPassword: String(data.get('currentPassword')),
         ...(action === 'invite' && { role: String(data.get('role')), worlds: data.getAll('world').map(String) }),
-      });
+      }, account?.editTag);
       // The fragment stays out of HTTP request URLs, including proxy access logs.
       setResult({ username, url: link.token ? window.location.origin + '/#account=' + link.token : undefined, expires: link.expires });
       void client.invalidateQueries({ queryKey: ['accounts'] });

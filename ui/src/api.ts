@@ -381,9 +381,12 @@ export function manageAccountLink(input: {
   role?: string;
   worlds?: string[];
   currentPassword: string;
-}) {
+}, editTag?: string) {
+  if (input.action !== 'invite' && !editTag) throw new Error('Reopen the account before changing a link.');
   return request<{ token?: string; expires?: number }>('/account-links', {
-    method: 'POST', body: JSON.stringify(input),
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(editTag && { 'If-Match': editTag }) },
+    body: JSON.stringify(input),
   });
 }
 

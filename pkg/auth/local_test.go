@@ -25,6 +25,9 @@ func TestStalePasswordChangeCannotOverwriteCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale()
+	if err := l.SetAdmin("backup", password); err != nil {
+		t.Fatal(err)
+	}
 	if err := l.ChangeRole("alex", Player); err != nil {
 		t.Fatal(err)
 	}
@@ -102,5 +105,47 @@ func TestManagedAccountStaleChanges(t *testing.T) {
 	}
 	if id, _, ok := persisted.Authenticate("alex", "reset-test-password"); !ok || id.Role != Player {
 		t.Fatal("reactivation failed")
+	}
+}
+
+func TestLastActiveAdministrator(t *testing.T) {
+	l := Local{Directory: t.TempDir()}
+	const pass = "long-test-password"
+	for _, name := range []string{"first", "second"} {
+		if err := l.SetAdmin(name, pass); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := l.SetSuspended("second", true); err != nil {
+		t.Fatal(err)
+	}
+	id, rev, ok := l.Authenticate("first", pass)
+	if !ok {
+		t.Fatal("sign-in")
+	}
+	for action, change := range map[string]func() error{
+		"remove":              func() error { return l.RemoveAccount("first") },
+		"demote":              func() error { return l.ChangeRole("first", Operator) },
+		"reset with demotion": func() error { return l.SetAccount("first", "replacement-password", Creator) },
+		"suspend":             func() error { return l.SetSuspended("first", true) },
+	} {
+		if err := change(); !errors.Is(err, ErrLastAdmin) || !l.Current(id, rev) {
+			t.Fatalf("%s changed the last active admin or returned the wrong error: %v", action, err)
+		}
+	}
+	if err := l.SetAdmin("first", "replacement-password"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.SetSuspended("second", false); err != nil {
+		t.Fatal(err)
+	}
+
+	// Cross-command races must leave exactly one active administrator.
+	results := make(chan error, 2)
+	go func() { results <- l.ChangeRole("first", Player) }()
+	go func() { results <- l.RemoveAccount("second") }()
+	a, b := <-results, <-results
+	if !(a == nil && errors.Is(b, ErrLastAdmin) || b == nil && errors.Is(a, ErrLastAdmin)) {
+		t.Fatalf("concurrent changes: %v, %v", a, b)
 	}
 }

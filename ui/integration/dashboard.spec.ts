@@ -406,3 +406,35 @@ test('an admin manages assignments, transfers ownership and deletes an owner wit
   await page.getByRole('button', { name: 'Delete forever' }).click();
   await expect(page.getByRole('heading', { name: 'No servers yet' })).toBeVisible();
 });
+
+test('a stale administrator tab cannot replace a newer password reset link', async ({ page }) => {
+  const password = 'temporary-test-password';
+  await page.goto('/');
+  await page.getByLabel('Username', { exact: true }).fill('tester');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('button', { name: 'Users' })).toBeVisible();
+
+  const second = await page.context().newPage();
+  await second.goto('/');
+  for (const tab of [page, second]) {
+    await tab.getByRole('button', { name: 'Users' }).click();
+    await tab.getByRole('button', { name: /^operator / }).click();
+    await tab.getByRole('button', { name: 'Create reset link' }).click();
+    await tab.getByLabel('Your administrator password').fill(password);
+  }
+
+  await second.getByRole('button', { name: 'Create reset link' }).click();
+  await expect(second.getByRole('button', { name: 'Copy link' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create reset link' }).click();
+  await expect(page.getByRole('alert')).toContainText('Reopen');
+  await expect(page.getByRole('button', { name: 'Copy link' })).toHaveCount(0);
+
+  await second.getByRole('button', { name: 'Close', exact: true }).click();
+  await second.getByRole('button', { name: /^operator / }).click();
+  await second.getByRole('button', { name: 'Revoke link' }).click();
+  await second.getByLabel('Your administrator password').fill(password);
+  await second.getByRole('button', { name: 'Revoke link' }).click();
+  await expect(second.getByRole('dialog').getByRole('status')).toContainText('no longer be used');
+  await second.close();
+});

@@ -191,7 +191,17 @@ func TestDashboardDeleteAndTransferBatch(t *testing.T) {
 	before := tag()
 	admin("PATCH", path, admin("GET", path, "", "", 200).Header().Get("ETag"), `{"action":"suspend",`+pw, 204)
 	admin("DELETE", path, before, remove, 412)
+	var events bytes.Buffer
+	s.logger.SetOutput(&events)
 	admin("DELETE", "/api"+path, tag(), remove, 204)
+	_, raw, found := strings.Cut(events.String(), "audit ")
+	var event auditEvent
+	if !found || json.Unmarshal([]byte(raw), &event) != nil || event.Action != "account/delete" ||
+		event.Disposition != "transfer" || event.Recipient != "sam" || event.Target != "alex" ||
+		event.HiddenOwned != 1 || event.HiddenAssigned != 1 || len(event.Worlds) != 1 || event.Worlds[0] != "sample" ||
+		strings.Contains(raw, "private") || strings.Contains(raw, "another") {
+		t.Fatal("missing or unsafe deletion audit")
+	}
 	if _, ok := local.Account("alex"); ok {
 		t.Fatal("account survived")
 	}

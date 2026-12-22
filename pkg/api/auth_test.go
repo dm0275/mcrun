@@ -108,6 +108,9 @@ func TestManagementRequiresSession(t *testing.T) {
 	}
 	request("GET", "/api/servers", cookie, "", 401)
 	cookie = loginTestAdmin(t, s, "/auth/login")
+	if err := s.access.local.SetAdmin("backup", testPassword); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.access.local.RemoveAccount("tester"); err != nil {
 		t.Fatal(err)
 	}

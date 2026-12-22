@@ -71,7 +71,7 @@ func TestDashboardAccountManagement(t *testing.T) {
 	owner, _ := local.Lookup("alex")
 	oldTag := tag("alex")
 	var link auth.IssuedLink
-	if err := json.Unmarshal(admin("POST", "/account-links", "", reset, 200).Body.Bytes(), &link); err != nil || link.Token == "" {
+	if err := json.Unmarshal(admin("POST", "/account-links", oldTag, reset, 200).Body.Bytes(), &link); err != nil || link.Token == "" {
 		t.Fatal("missing reset link")
 	}
 	admin("PATCH", path, oldTag, suspend, 412)
@@ -80,7 +80,7 @@ func TestDashboardAccountManagement(t *testing.T) {
 	if res := prismTestRequest(s, "POST", "/auth/login", "application/json", []byte(strings.Replace(loginBody, "tester", "alex", 1))); res.Code != 401 {
 		t.Fatal("suspended sign-in")
 	}
-	admin("POST", "/account-links", "", reset, 409)
+	admin("POST", "/account-links", tag("alex"), reset, 409)
 	if err := local.RedeemLink(link.Token, "different-password"); err == nil {
 		t.Fatal("used reset while suspended")
 	}

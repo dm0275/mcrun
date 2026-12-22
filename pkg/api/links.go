@@ -42,6 +42,14 @@ func (s *Server) manageLink(w http.ResponseWriter, r *http.Request) {
 	}
 	audit(r).Action = "account-links/" + input.Action
 	audit(r).Target = input.Username
+	audit(r).Role = input.Role
+	if input.Action != "invite" {
+		input.EditTag = r.Header.Get("If-Match")
+		if input.EditTag == "" {
+			writeError(w, 428, "reopen the account before changing a link")
+			return
+		}
+	}
 
 	a := s.access
 	revision, ok := a.confirmAdmin(w, r, input.Password)
@@ -52,6 +60,10 @@ func (s *Server) manageLink(w http.ResponseWriter, r *http.Request) {
 	var assign func(auth.Principal) error
 	var modified []*minecraft.ServerMetadata
 	if len(input.Worlds) != 0 {
+		if !a.canAssign(input.Role) {
+			writeError(w, 400, "this role cannot view assigned servers")
+			return
+		}
 		unlock := s.lockProvisioning(w, r)
 		if unlock == nil {
 			return
@@ -76,12 +88,11 @@ func (s *Server) manageLink(w http.ResponseWriter, r *http.Request) {
 			selected = append(selected, meta)
 			delete(worlds, name)
 		}
+		audit(r).Worlds = input.Worlds
 		assign = func(principal auth.Principal) error {
 			for _, meta := range selected {
-				members := slices.DeleteFunc(slices.Clone(meta.Assigned), func(p auth.Principal) bool {
-					return p.Issuer == principal.Issuer && p.Username == principal.Username
-				})
-				if err := minecraft.SaveAssignments(meta.WorldName, append(members, principal)); err != nil {
+				members := grantAssignment(slices.Clone(meta.Assigned), principal)
+				if err := minecraft.SaveAssignments(meta.WorldName, members); err != nil {
 					return err
 				}
 				modified = append(modified, meta)
@@ -101,6 +112,8 @@ func (s *Server) manageLink(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, auth.ErrAccountChanged):
 			writeError(w, 401, "sign in again")
+		case errors.Is(err, auth.ErrStaleEdit):
+			writeError(w, 412, err.Error())
 		case errors.Is(err, auth.ErrLinkConflict):
 			writeError(w, 409, "username unavailable or account no longer eligible")
 		default:

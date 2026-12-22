@@ -16,6 +16,7 @@ var (
 )
 
 type LinkRequest struct {
+	EditTag  string `json:"-"`
 	Action   string `json:"action"`
 	Username string `json:"username"`
 	Role     string `json:"role,omitempty"`
@@ -56,8 +57,13 @@ func (l Local) ManageLink(actor Identity, revision string, request LinkRequest, 
 			}
 		}
 	} else {
-		if !exists || c.Suspended || c.Role == Admin || request.Role != "" {
+		if !exists || c.Suspended || c.Role == Admin || c.Subject == actor.Subject || request.Role != "" {
 			return IssuedLink{}, ErrLinkConflict
+		}
+		// A form opened before a replacement, password reset or another
+		// administrator's link change must not affect the new state.
+		if request.EditTag != c.editTag() {
+			return IssuedLink{}, ErrStaleEdit
 		}
 		switch request.Action {
 		case "revoke":

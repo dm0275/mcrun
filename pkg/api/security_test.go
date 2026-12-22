@@ -36,6 +36,9 @@ func TestRevokedRequestsCannotCommit(t *testing.T) {
 			home := setupLifecycle(t)
 			s := NewServer("127.0.0.1", 0)
 			admin := account(t, s, "root", auth.Admin)
+			if err := s.access.local.SetAdmin("backup", testPassword); err != nil {
+				t.Fatal(err)
+			}
 			if action != "create" {
 				admin("POST", "/servers", `{"worldName":"sample"}`, 201)
 			}

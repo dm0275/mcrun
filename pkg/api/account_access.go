@@ -98,6 +98,7 @@ func (s *Server) manageAccess(w http.ResponseWriter, r *http.Request, deleting b
 			in.Action = "delete"
 		}
 		event := audit(r)
+		event.Disposition = in.Disposition
 		event.Action, event.Target, event.Recipient = "account/"+in.Action, username, in.Recipient
 		if r.Header.Get("If-Match") == "" {
 			writeError(w, 428, "review server access before confirming")
@@ -129,7 +130,11 @@ func (s *Server) manageAccess(w http.ResponseWriter, r *http.Request, deleting b
 		if tag != r.Header.Get("If-Match") {
 			return auth.ErrStaleEdit
 		}
-		if !deleting {
+		if deleting {
+			event := audit(r)
+			event.Worlds = slices.Concat(preview.Owned, preview.Assigned)
+			event.HiddenOwned, event.HiddenAssigned = preview.HiddenOwned, preview.HiddenAssigned
+		} else {
 			remove = nil
 			if !hidden[in.World] {
 				audit(r).World = in.World
@@ -181,7 +186,7 @@ func (a *accessControl) previewAccess(target auth.LocalAccount, users []auth.Loc
 		}
 	}
 	canAdopt := a.canOwn(target)
-	canAssign := !target.Suspended && a.policy.For(target.Role).Allows("view.assigned")
+	canAssign := !target.Suspended && a.canAssign(target.Role)
 	for _, world := range worlds {
 		name, m := world.WorldName, world.Metadata
 		_ = encode.Encode([]any{name, m.CreatedAt, m.UpdatedAt, m.Owner, m.Assigned, m.MaxMemory, m.MinMemory, hidden[name]})
@@ -251,7 +256,7 @@ func (a *accessControl) applyAccess(in accessRequest, p accessPreview, target au
 		change.Assigned = slices.DeleteFunc(change.Assigned, target.Matches)
 		switch {
 		case in.Action == "assign":
-			change.Assigned = append(change.Assigned, target.Principal)
+			change.Assigned = grantAssignment(change.Assigned, target.Principal)
 		case owned || in.Action == "adopt":
 			change.Owner = nil
 			if recipient != nil {
