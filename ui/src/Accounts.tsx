@@ -1,7 +1,8 @@
 import { FormEvent, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AccountDetails, changePassword, getAccount, listAccounts } from './api';
-import { LinkDialog, linkStatus } from './AccountLinks';
+import { AccountAction, AccountDetails, changePassword, getAccount, listAccounts } from './api';
+import { LinkDialog, accountStatus } from './AccountLinks';
+import { AccountEdit } from './AccountEdit';
 import { Modal } from './Modal';
 import './Accounts.css';
 
@@ -13,11 +14,13 @@ export function Users({ onBack }: { onBack: () => void }) {
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
+  const [status, setStatus] = useState('');
   const [selected, setSelected] = useState<string>();
   const accounts = useQuery({
     queryKey: ['accounts'], queryFn: ({ signal }) => listAccounts(signal), retry: false, gcTime: 0,
   });
   const users = accounts.data?.filter(user =>
+    (!status || status === (user.suspended ? 'suspended' : user.pending ? 'pending' : 'active')) &&
     (!role || user.role === role) && user.username.toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <main className="app-shell users-page">
@@ -27,7 +30,7 @@ export function Users({ onBack }: { onBack: () => void }) {
         <button onClick={onBack}>Back to servers</button>
       </header>
       <section className="users-body" aria-label="Account directory">
-        <p className="muted">Select a user to review access or manage links. Administrator provisioning and recovery stay on the host CLI.</p>
+        <p className="muted">Select a user to manage their role, sign-in access or links. Manage administrators from the host CLI.</p>
         <div className="users-filters">
           <label>Search users<input type="search" placeholder="Username" value={search} onChange={e => setSearch(e.target.value)} /></label>
           <label>Role<select value={role} onChange={e => setRole(e.target.value)}>
@@ -37,6 +40,12 @@ export function Users({ onBack }: { onBack: () => void }) {
             <option value="operator">Operator</option>
             <option value="player">Player</option>
           </select></label>
+          <label>Status<select value={status} onChange={e => setStatus(e.target.value)}>
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="pending">Pending activation</option>
+            <option value="suspended">Suspended</option>
+          </select></label>
         </div>
         {accounts.isPending && <p role="status">Loading users…</p>}
         {accounts.error && <p className="error" role="alert">{accounts.error.message}</p>}
@@ -44,7 +53,7 @@ export function Users({ onBack }: { onBack: () => void }) {
           <div className="users-row muted"><span>Username</span><span>Role</span><span>Provider</span><span>Status</span></div>
           {users.map(user => (
             <button key={user.username} className="users-row" onClick={() => setSelected(user.username)}>
-              <strong>{user.username}</strong><span>{user.role}</span><span>{provider(user.issuer)}</span><span>{linkStatus(user)}</span>
+              <strong>{user.username}</strong><span>{user.role}</span><span>{provider(user.issuer)}</span><span className={user.suspended ? 'suspended-label' : undefined}>{accountStatus(user)}</span>
             </button>
           ))}
         </div> : <p role="status">No matching users.</p>)}
@@ -122,6 +131,7 @@ export function AccountDialog({ username, onClose, onChanged }: DialogProps) {
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
   const [action, setAction] = useState<'reissue' | 'reset' | 'revoke'>();
+  const [edit, setEdit] = useState<{ action: AccountAction; target: AccountDetails }>();
   const [changing, setChanging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -151,8 +161,10 @@ export function AccountDialog({ username, onClose, onChanged }: DialogProps) {
     }
   }
 
+  if (edit) return <AccountEdit {...edit} onClose={onClose} onCancel={() => setEdit(undefined)} />;
   if (action && account.data) return <LinkDialog account={account.data} action={action} onClose={onClose} />;
 
+  const target = account.data;
   return (
     <Modal ariaLabel={title} onClose={close}>
       <header className="modal-header">
@@ -163,13 +175,18 @@ export function AccountDialog({ username, onClose, onChanged }: DialogProps) {
         {account.isPending && <p role="status">Loading account…</p>}
         {account.error && <p role="alert" className="error">{account.error.message}</p>}
         {account.data && !changing && <>
-          {username && account.data.issuer === 'local' && account.data.role !== 'admin' && <section className="link-controls">
-            <p>{linkStatus(account.data)}{account.data.linkExpires &&
-              <span className="muted"> · {new Date(account.data.linkExpires * 1000).toLocaleString()}</span>}</p>
+          {username && target && target.issuer === 'local' && target.role !== 'admin' && <section className="link-controls">
+            <p className={target.suspended ? 'suspended-label' : undefined}>{accountStatus(target)}{target.linkExpires &&
+              <span className="muted"> · {new Date(target.linkExpires * 1000).toLocaleString()}</span>}</p>
             <div className="profile-actions">
-              {account.data.linkExpires && <button onClick={() => setAction('revoke')}>Revoke link</button>}
-              {account.data.pending ? <button onClick={() => setAction('reissue')}>Reissue invitation</button>
-                : <button onClick={() => setAction('reset')}>Create reset link</button>}
+              {!target.pending && <button onClick={() => setEdit({ target, action: 'role' })}>Change role</button>}
+              {target.linkExpires && <button onClick={() => setAction('revoke')}>Revoke link</button>}
+              {target.pending ? <button onClick={() => setAction('reissue')}>Reissue invitation</button>
+                : target.suspended ? <button className="btn-primary" onClick={() => setEdit({ target, action: 'reactivate' })}>Reactivate account</button>
+                : <>
+                  <button onClick={() => setAction('reset')}>Create reset link</button>
+                  <button className="danger-button" onClick={() => setEdit({ target, action: 'suspend' })}>Suspend account</button>
+                </>}
             </div>
           </section>}
           <Profile account={account.data} />

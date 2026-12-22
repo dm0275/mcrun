@@ -324,6 +324,7 @@ export function worldAccess(world: string, change?: { username: string; method: 
 }
 
 export interface AccountSummary {
+  suspended?: boolean;
   pending?: boolean;
   linkExpires?: number;
   username: string;
@@ -332,6 +333,7 @@ export interface AccountSummary {
 }
 
 export interface AccountDetails extends AccountSummary {
+  editTag?: string;
   capabilities: string[] | null;
   quotas: NonNullable<Identity['quotas']>;
   minimumPasswordLength?: number;
@@ -349,8 +351,20 @@ export function listAccounts(signal: AbortSignal) {
   return request<AccountSummary[]>('/accounts', { signal });
 }
 
-export function getAccount(username: string | undefined, signal: AbortSignal) {
-  return request<AccountDetails>(username === undefined ? '/account' : `/accounts/${encodeURIComponent(username)}`, { signal });
+export async function getAccount(username: string | undefined, signal: AbortSignal): Promise<AccountDetails> {
+  const response = await fetchAPI(username === undefined ? '/account' : `/accounts/${encodeURIComponent(username)}`, { signal });
+  return { ...await response.json(), editTag: response.headers.get('ETag') ?? undefined };
+}
+
+export type AccountAction = 'role' | 'suspend' | 'reactivate';
+
+export function updateAccount(account: AccountDetails, action: AccountAction, currentPassword: string, role?: string) {
+  if (!account.editTag) throw new Error('Reopen the account before editing.');
+  return request<void>(`/accounts/${encodeURIComponent(account.username)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'If-Match': account.editTag },
+    body: JSON.stringify({ action, currentPassword, role }),
+  });
 }
 
 export function changePassword(currentPassword: string, newPassword: string) {

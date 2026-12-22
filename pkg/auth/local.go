@@ -52,6 +52,7 @@ type credential struct {
 	// Remember whether promotion requires a reset without storing the length.
 	PlayerOnly  bool   `json:"playerOnly,omitempty"`
 	Pending     bool   `json:"pending,omitempty"`
+	Suspended   bool   `json:"suspended,omitempty"`
 	LinkDigest  []byte `json:"linkDigest,omitempty"`
 	LinkExpires int64  `json:"linkExpires,omitempty"`
 }
@@ -84,7 +85,9 @@ func (l Local) MinimumPasswordLength(role string) (int, error) {
 type LocalAccount struct {
 	Identity
 	Pending     bool
+	Suspended   bool
 	LinkExpires int64
+	EditTag     string `json:"-"`
 }
 
 func (l Local) Account(username string) (LocalAccount, bool) {
@@ -92,7 +95,7 @@ func (l Local) Account(username string) (LocalAccount, bool) {
 	if !ok {
 		return LocalAccount{}, false
 	}
-	return LocalAccount{c.identity(username), c.Pending, c.LinkExpires}, true
+	return LocalAccount{Identity: c.identity(username), Pending: c.Pending, Suspended: c.Suspended, LinkExpires: c.LinkExpires, EditTag: c.editTag()}, true
 }
 
 // List includes pending invitations. Invalid files, symlinks and
@@ -181,11 +184,12 @@ func (l Local) setPassword(username, password, role string, expected *Identity, 
 	}
 	defer unlock()
 	old, ok := l.read(username)
-	if expected != nil && (!ok || old.identity(username) != *expected || old.Revision != revision) {
+	if expected != nil && (!ok || old.Suspended || old.identity(username) != *expected || old.Revision != revision) {
 		return ErrAccountChanged
 	}
 	if ok {
 		c.Subject = old.Subject
+		c.Suspended = old.Suspended
 	}
 	return l.save(path, c)
 }
@@ -209,14 +213,19 @@ func (l Local) ChangeRole(username, role string) error {
 	if !ok || c.Pending {
 		return errors.New("account unavailable")
 	}
-	if c.PlayerOnly && role != Player {
-		return fmt.Errorf("this player needs a longer password for promotion: use account set %s --role %s", username, role)
+	if err := c.changeRole(role); err != nil {
+		return fmt.Errorf("%w. Use account set %s --role %s", err, username, role)
 	}
-	c.Version, c.Role = 2, role
 	return l.save(path, c)
 }
 
 func (l Local) save(path string, c credential) error {
+	// Older builds must reject suspended credentials, even if they ignore
+	// the new JSON field. Active accounts retain the existing file format.
+	c.Version = 2
+	if c.Suspended {
+		c.Version = suspendedVersion
+	}
 	c.Revision = rand.Text()
 	c.LinkDigest, c.LinkExpires = nil, 0
 	return l.writeCredential(path, c)
@@ -265,6 +274,9 @@ func (l Local) read(username string) (credential, bool) {
 	if err != nil || json.Unmarshal(data, &c) != nil {
 		return credential{}, false
 	}
+	if c.Suspended != (c.Version == suspendedVersion) || (c.Suspended && (c.Pending || c.LinkExpires != 0 || len(c.LinkDigest) != 0)) {
+		return credential{}, false
+	}
 	if c.Pending {
 		if c.Version != 2 || c.Role == Admin || len(c.Salt) != 0 || len(c.Hash) != 0 {
 			return credential{}, false
@@ -272,14 +284,14 @@ func (l Local) read(username string) (credential, bool) {
 	} else if len(c.Salt) != 16 || len(c.Hash) != 32 {
 		return credential{}, false
 	}
-	if c.PlayerOnly && (c.Version != 2 || c.Role != Player) {
+	if c.PlayerOnly && (c.Version == 1 || c.Role != Player) {
 		return credential{}, false
 	}
 	if c.Version == 1 {
 		c.Revision = string(c.Salt)
 		c.Role = Admin
 		c.Subject = "legacy:" + username
-	} else if c.Version != 2 || c.Revision == "" || c.Subject == "" || !ValidRole(c.Role) {
+	} else if (c.Version != 2 && c.Version != suspendedVersion) || c.Revision == "" || c.Subject == "" || !ValidRole(c.Role) {
 		return credential{}, false
 	}
 	return c, true
@@ -287,7 +299,7 @@ func (l Local) read(username string) (credential, bool) {
 
 func (l Local) Authenticate(username, password string) (Identity, string, bool) {
 	c, ok := l.read(username)
-	if !ok || c.Pending {
+	if !ok || c.Pending || c.Suspended {
 		ok = false
 		// Spend the same password hashing work for unknown usernames.
 		c.Salt = make([]byte, 16)
@@ -311,6 +323,8 @@ func (l Local) Lookup(username string) (Identity, bool) {
 	return c.identity(username), true
 }
 
+// Suspended owners still exist for world assignments and quota accounting.
+// Authenticate and Current separately enforce access to the dashboard.
 func (l Local) Resolve(p Principal) (Identity, bool) {
 	id, ok := l.Lookup(p.Username)
 	return id, ok && id.Matches(p)
@@ -321,5 +335,5 @@ func (l Local) Current(id Identity, revision string) bool {
 		return false
 	}
 	c, ok := l.read(id.Username)
-	return ok && !c.Pending && c.Subject == id.Subject && c.Role == id.Role && c.Revision == revision
+	return ok && !c.Pending && !c.Suspended && c.Subject == id.Subject && c.Role == id.Role && c.Revision == revision
 }

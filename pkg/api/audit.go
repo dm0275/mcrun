@@ -19,6 +19,7 @@ type auditEvent struct {
 	Action string         `json:"action"`
 	World  string         `json:"world,omitempty"`
 	Target string         `json:"target,omitempty"`
+	Role   string         `json:"role,omitempty"`
 	Status int            `json:"status"`
 }
 

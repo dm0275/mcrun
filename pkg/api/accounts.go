@@ -19,11 +19,12 @@ type accountSummary struct {
 	Issuer      string `json:"issuer"`
 	Role        string `json:"role"`
 	Pending     bool   `json:"pending,omitempty"`
+	Suspended   bool   `json:"suspended,omitempty"`
 	LinkExpires int64  `json:"linkExpires,omitempty"`
 }
 
 func summary(id auth.LocalAccount) accountSummary {
-	return accountSummary{id.Username, id.Issuer, id.Role, id.Pending, id.LinkExpires}
+	return accountSummary{Username: id.Username, Issuer: id.Issuer, Role: id.Role, Pending: id.Pending, Suspended: id.Suspended, LinkExpires: id.LinkExpires}
 }
 
 func (a *accessControl) listAccounts(w http.ResponseWriter, r *http.Request) {
@@ -102,6 +103,10 @@ func usageFor(owner auth.Principal) *accountUsage {
 }
 
 func (s *Server) accountDetails(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPatch && r.PathValue("username") != "" {
+		s.access.manageAccount(w, r)
+		return
+	}
 	if r.Method != http.MethodGet {
 		writeError(w, 405, "method not allowed")
 		return
@@ -159,32 +164,27 @@ func (s *Server) accountDetails(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 401, "sign in to continue")
 		return
 	}
+	if profile.EditTag != "" && id.Role != auth.Admin && !profile.Pending {
+		w.Header().Set("ETag", profile.EditTag)
+	}
 	writeJSON(w, 200, detail)
 }
 
 func (a *accessControl) changePassword(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, 405, "method not allowed")
-		return
-	}
 	id := identity(r)
 	if id.Issuer != auth.LocalIssuer {
 		deny(w)
 		return
 	}
 	audit(r).Target = id.Username
-	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if kind != "application/json" {
-		writeError(w, 415, "expected JSON credentials")
-		return
-	}
 	var input struct {
 		Current string `json:"currentPassword"`
 		New     string `json:"newPassword"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || input.Current == "" || input.New == "" {
+	if !decodeAccountRequest(w, r, http.MethodPost, &input) {
+		return
+	}
+	if input.Current == "" || input.New == "" {
 		writeError(w, 400, "invalid password change request")
 		return
 	}
@@ -213,5 +213,110 @@ func (a *accessControl) changePassword(w http.ResponseWriter, r *http.Request) {
 	default:
 		// The changed revision revokes every session, including this one.
 		a.logout(w, r)
+	}
+}
+
+func decodeAccountRequest(w http.ResponseWriter, r *http.Request, method string, input any) bool {
+	if r.Method != method {
+		writeError(w, 405, "method not allowed")
+		return false
+	}
+	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if kind != "application/json" {
+		writeError(w, 415, "expected JSON")
+		return false
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(input) != nil || decoder.Decode(new(any)) != io.EOF {
+		writeError(w, 400, "invalid account request")
+		return false
+	}
+	return true
+}
+
+func (a *accessControl) confirmAdmin(w http.ResponseWriter, r *http.Request, password string) (string, bool) {
+	actor := identity(r)
+	if actor.Role != auth.Admin || actor.Issuer != auth.LocalIssuer {
+		deny(w)
+		return "", false
+	}
+	if !a.beginPasswordCheck(w, actor.Username) {
+		return "", false
+	}
+	verified, revision, ok := a.local.Authenticate(actor.Username, password)
+	<-a.logins
+	a.recordLogin(actor.Username, ok, time.Now())
+	if !ok {
+		writeError(w, 403, "incorrect current password")
+		return "", false
+	}
+	if verified != actor || revision != a.sessions.GetString(r.Context(), "revision") {
+		writeError(w, 401, "sign in again")
+		return "", false
+	}
+
+	return revision, true
+}
+
+func (a *accessControl) manageAccount(w http.ResponseWriter, r *http.Request) {
+	actor := identity(r)
+	if actor.Role != auth.Admin || actor.Issuer != auth.LocalIssuer {
+		deny(w)
+		return
+	}
+	username := r.PathValue("username")
+	var input struct {
+		Action   string `json:"action"`
+		Role     string `json:"role"`
+		Password string `json:"currentPassword"`
+	}
+	if !decodeAccountRequest(w, r, http.MethodPatch, &input) {
+		return
+	}
+	if !auth.ValidUsername(username) || input.Password == "" {
+		writeError(w, 400, "username and current password required")
+		return
+	}
+	switch input.Action {
+	case "role":
+		if !auth.ValidRole(input.Role) || input.Role == auth.Admin {
+			writeError(w, 400, "choose creator, operator or player")
+			return
+		}
+	case "suspend", "reactivate":
+		if input.Role != "" {
+			writeError(w, 400, "change the role separately")
+			return
+		}
+	default:
+		writeError(w, 400, "unknown account action")
+		return
+	}
+	event := audit(r)
+	event.Action, event.Target, event.Role = "account/"+input.Action, username, input.Role
+	tag := r.Header.Get("If-Match")
+	if tag == "" {
+		writeError(w, 428, "reopen the account before editing")
+		return
+	}
+	revision, ok := a.confirmAdmin(w, r, input.Password)
+	if !ok {
+		return
+	}
+	err := a.local.ManageAccount(actor, revision, username, tag, input.Action, input.Role)
+	switch {
+	case errors.Is(err, auth.ErrAccountChanged):
+		writeError(w, 401, "sign in again")
+	case errors.Is(err, auth.ErrStaleEdit):
+		writeError(w, 412, err.Error())
+	case errors.Is(err, auth.ErrPromotionPassword):
+		writeError(w, 422, err.Error())
+	case errors.Is(err, auth.ErrAccountUnavailable):
+		writeError(w, 409, "choose an activated non-admin account eligible for this action")
+	case err != nil:
+		writeError(w, 500, "could not update account")
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
 }

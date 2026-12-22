@@ -1,10 +1,7 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"slices"
 	"time"
@@ -12,25 +9,6 @@ import (
 	"github.com/dm0275/mcrun/pkg/auth"
 	"github.com/dm0275/mcrun/pkg/minecraft"
 )
-
-func decodeLinkRequest(w http.ResponseWriter, r *http.Request, input any) bool {
-	if r.Method != http.MethodPost {
-		writeError(w, 405, "method not allowed")
-		return false
-	}
-	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if kind != "application/json" {
-		writeError(w, 415, "expected JSON")
-		return false
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(input) != nil || decoder.Decode(new(any)) != io.EOF {
-		writeError(w, 400, "invalid link request")
-		return false
-	}
-	return true
-}
 
 func (s *Server) manageLink(w http.ResponseWriter, r *http.Request) {
 	actor := identity(r)
@@ -43,7 +21,7 @@ func (s *Server) manageLink(w http.ResponseWriter, r *http.Request) {
 		Password string   `json:"currentPassword"`
 		Worlds   []string `json:"worlds"`
 	}
-	if !decodeLinkRequest(w, r, &input) {
+	if !decodeAccountRequest(w, r, http.MethodPost, &input) {
 		return
 	}
 	if !auth.ValidUsername(input.Username) || input.Password == "" ||
@@ -66,18 +44,8 @@ func (s *Server) manageLink(w http.ResponseWriter, r *http.Request) {
 	audit(r).Target = input.Username
 
 	a := s.access
-	if !a.beginPasswordCheck(w, actor.Username) {
-		return
-	}
-	verified, revision, ok := a.local.Authenticate(actor.Username, input.Password)
-	<-a.logins
-	a.recordLogin(actor.Username, ok, time.Now())
+	revision, ok := a.confirmAdmin(w, r, input.Password)
 	if !ok {
-		writeError(w, 403, "incorrect current password")
-		return
-	}
-	if verified != actor || revision != a.sessions.GetString(r.Context(), "revision") {
-		writeError(w, 401, "sign in again")
 		return
 	}
 
@@ -154,7 +122,7 @@ func (a *accessControl) publicLink(w http.ResponseWriter, r *http.Request) {
 		Token    string `json:"token"`
 		Password string `json:"password"`
 	}
-	if !decodeLinkRequest(w, r, &input) {
+	if !decodeAccountRequest(w, r, http.MethodPost, &input) {
 		return
 	}
 	if a.policyErr != nil {

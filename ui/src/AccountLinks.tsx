@@ -4,7 +4,8 @@ import { AccountSummary, inspectAccountLink, LinkAction, LinkInfo, listServers, 
 import { CopyButton } from './CopyButton';
 import { Modal } from './Modal';
 
-export function linkStatus({ pending, linkExpires }: AccountSummary) {
+export function accountStatus({ pending, linkExpires, suspended }: AccountSummary) {
+  if (suspended) return 'Suspended';
   if (!linkExpires) return pending ? 'Invitation revoked' : 'Active';
   if (Date.now() >= linkExpires * 1000) return pending ? 'Invitation expired' : 'Reset expired';
   return pending ? 'Pending activation' : 'Reset pending';

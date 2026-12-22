@@ -43,7 +43,7 @@ Select your username in the dashboard header to open **My account**. You can see
 
 To change your own local password, select **Change password**, enter your current password and confirm the new one. Saving ends all your sessions. Sign in again with the new password. Current-password checks share the sign-in attempt limit.
 
-Administrators can also select **Users** to search by username, filter by role and inspect an account. Sharing a server does not grant access to the directory. Role policies and quotas are read-only in the dashboard. Administrator provisioning and recovery, role changes and account removal require the host CLI.
+Administrators can also select **Users** to search by username, filter by role or status and inspect an account. Sharing a server does not grant access to the directory. Role policies and quotas are read-only in the dashboard. Managing administrators, granting the admin role and removing accounts require the host CLI.
 
 ## Invite a user or reset a password
 
@@ -57,6 +57,27 @@ Invitations expire after 24 hours. Select a pending account to **Reissue invitat
 For an active non-admin account, select **Create reset link**. Reset links expire after 30 minutes. Issuing a link leaves the existing password and sessions in place. Using the link changes the password, ends all sessions and preserves ownership and assignments. Revoke a link if it was shared by mistake.
 
 Anyone with a valid link can set the account password. Keep the entire link private, including the part after `#`. MC Run stores only a digest of the token and its expiry. The dashboard removes the fragment when opened. If you refresh before finishing, reopen the original link. Links can be used only once. Password and role changes invalidate outstanding links.
+
+## Change a role or suspend access
+
+Sign in as an administrator and select **Users**. Open an activated local player, operator or creator account. Confirm each change with your own administrator password. For pending accounts, use the invitation controls instead.
+
+- **Change role** applies the selected role’s permissions and quotas. Ownership and assignments are preserved. A former creator may lose access to owned servers if the new role lacks the relevant permissions. A [player with a shorter password](#player-password-minimum) must first set a password of at least 15 characters.
+- **Suspend account** blocks dashboard and API sign-in and prevents password recovery through links. Owned servers keep running, quota usage and assignments remain intact, and other users retain their own access. Minecraft connections are separate.
+- **Reactivate account** restores sign-in with the existing password. You can change the role while the user is suspended without reactivating them. Select **Suspended** in the status filter to find these users.
+
+Every successful change invalidates existing sessions and reset links. Reactivation never restores them. If the account has changed since you opened the form, reopen its details and review the current state before trying again.
+
+### Host controls
+
+The host CLI can suspend and reactivate local users, including administrators. The suspend command refuses to suspend the last active administrator. Changing a password or role from the CLI preserves suspension.
+
+```bash
+docker compose exec mcrun mcrun account suspend sam
+docker compose exec mcrun mcrun account reactivate sam
+```
+
+Use a matching CLI and API build. Suspended credentials use a newer file format so older versions cannot authenticate them.
 
 ## Change a role, reset a password or remove an account
 
@@ -90,12 +111,12 @@ at either end. The CLI and dashboard read the policy when setting a password.
 Existing credentials continue working until reset.
 
 A player with a password shorter than 15 characters needs a new password
-before promotion. Use `mcrun account set lee --role operator` to set both
+before promotion. The player can change it in **My account** or use a reset link. On the host, use `mcrun account set lee --role operator` to set both
 together while preserving the account identity and assigned worlds.
 
 ## Audit events
 
-The API logs sign-ins, sign-outs, writes and failed requests as structured events with the HTTP status, action, authenticated identity and applicable world or target account. For example, an access grant records the acting account, world and recipient. Audit events omit passwords, cookies, upload tokens and console command text. The host CLI logs successful account operations with the effective OS user ID on stderr. Capture the CLI output separately when you use Compose exec. Restrict access to these logs because they contain account and world names.
+The API logs sign-ins, sign-outs, writes and failed requests as structured events with the HTTP status, action, authenticated identity and applicable world or target account. An access grant records the acting account, world and recipient. Dashboard role changes record the administrator, target and requested role. Suspension and reactivation record the administrator and target. Audit events omit passwords, cookies, upload tokens and console command text. The host CLI logs successful account operations with the effective OS user ID on stderr. Capture the CLI output separately when you use Compose exec. Restrict access to these logs because they contain account and world names.
 
 ## Configure capabilities and quotas
 

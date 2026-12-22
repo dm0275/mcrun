@@ -78,11 +78,12 @@ The [router](../../pkg/api/server.go) uses the following paths relative to `API`
 | POST | `/auth/logout` | Revoke the current session and clear its cookie |
 | GET | `/account` | Read your own profile, visible owned and assigned worlds, permissions, limits and usage. Unknown usage values are null. |
 | POST | `/account/password` | Local users send JSON with `currentPassword` and `newPassword`. Success returns 204 and revokes all sessions. Incorrect current passwords return 403, policy violations 422 and throttled checks 429. |
-| GET | `/accounts` | Admins list local usernames, roles, issuers and optional `pending` and `linkExpires` fields. Expiry is in Unix seconds. |
+| GET | `/accounts` | Admins list local usernames, roles, issuers and optional `pending`, `suspended` and `linkExpires` fields. Expiry is in Unix seconds. |
 | POST | `/account-links` | Local admins send `currentPassword`, `username` and `action`. Use `invite` with a non-admin `role` and optional `worlds` array, `reissue` for pending users, `reset` for active users or `revoke`. Issuance returns `token` and `expires` once. Revocation returns 204. |
 | POST | `/auth/link/inspect` | Send a valid `token` in JSON to see the account, role, pending status, expiry and password minimum. No session required. |
 | POST | `/auth/link/redeem` | Send `token` and `password` in JSON. Success consumes the link and returns 204 without signing in. Invalid or expired links return 400. Invalid passwords return 422. |
-| GET | `/accounts/{username}` | Admins inspect a local account's read-only profile. |
+| GET | `/accounts/{username}` | Admins inspect a local profile. Activated non-admin accounts include an `ETag` response header for edits. |
+| PATCH | `/accounts/{username}` | Local admins send the quoted account tag in `If-Match` and JSON with `currentPassword` and `action`. Use `role` with a `role` value of `player`, `operator` or `creator`, or use `suspend` or `reactivate` without a role. Success returns 204 and revokes sessions and reset links. Missing tags return 428, stale edits 412 and a short password blocking promotion 422. |
 | GET | `/capabilities` | Read LAN discovery support and game host |
 | GET | `/servers` | List visible worlds with effective capabilities for each |
 | POST | `/servers` | Provision and start a world |

@@ -1,0 +1,110 @@
+package auth
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+)
+
+const suspendedVersion = 3
+
+var (
+	ErrPromotionPassword  = errors.New("the player must set a password of at least 15 characters before promotion")
+	ErrAccountUnavailable = errors.New("account unavailable for this action")
+	ErrStaleEdit          = errors.New("this account changed. Reopen its details and try again")
+)
+
+// Give the dashboard a precondition for edits without exposing the session
+// revision. Recreating a username or replacing a reset link changes the tag.
+func (c credential) editTag() string {
+	return fmt.Sprintf(`"%x"`, sha256.Sum256([]byte(c.Revision+string(c.LinkDigest))))
+}
+
+func (c *credential) changeRole(role string) error {
+	if !ValidRole(role) {
+		return ErrAccountUnavailable
+	}
+	if c.PlayerOnly && role != Player {
+		return ErrPromotionPassword
+	}
+	c.Role = role
+	return nil
+}
+
+// ManageAccount is the dashboard boundary. Never delegate web requests to
+// the CLI's unrestricted role command. Both accounts are read under the same
+// lock as password resets, link redemption and host-side account changes.
+func (l Local) ManageAccount(actor Identity, revision, username, tag, action, role string) error {
+	path, err := l.path(username)
+	if err != nil {
+		return ErrAccountUnavailable
+	}
+	unlock, err := l.lockAccounts()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if actor.Role != Admin || !l.Current(actor, revision) {
+		return ErrAccountChanged
+	}
+	c, ok := l.read(username)
+	if !ok || c.Role == Admin || c.Pending || c.Subject == actor.Subject {
+		return ErrAccountUnavailable
+	}
+	if tag != c.editTag() {
+		return ErrStaleEdit
+	}
+	switch action {
+	case "role":
+		if role == Admin || role == c.Role {
+			return ErrAccountUnavailable
+		}
+		if err := c.changeRole(role); err != nil {
+			return err
+		}
+	case "suspend", "reactivate":
+		suspend := action == "suspend"
+		if role != "" || c.Suspended == suspend {
+			return ErrAccountUnavailable
+		}
+		c.Suspended = suspend
+	default:
+		return ErrAccountUnavailable
+	}
+	return l.save(path, c)
+}
+
+// SetSuspended is for host operators, including recovery of admin accounts.
+func (l Local) SetSuspended(username string, suspended bool) error {
+	path, err := l.path(username)
+	if err != nil {
+		return err
+	}
+	unlock, err := l.lockAccounts()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c, ok := l.read(username)
+	if !ok || c.Pending || c.Suspended == suspended {
+		return ErrAccountUnavailable
+	}
+	if suspended && c.Role == Admin {
+		users, err := l.List()
+		if err != nil {
+			return err
+		}
+		another := false
+		for _, user := range users {
+			if user.Role == Admin && !user.Suspended && user.Subject != c.Subject {
+				another = true
+				break
+			}
+		}
+		if !another {
+			return errors.New("cannot suspend the last active administrator")
+		}
+	}
+	c.Suspended = suspended
+	return l.save(path, c)
+}

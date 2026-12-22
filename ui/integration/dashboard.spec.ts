@@ -245,3 +245,80 @@ test('admin invites a player, replaces and revokes links, then resets the active
   await page.getByRole('button', { name: 'Delete forever' }).click();
   await expect(page.getByRole('heading', { name: 'No servers yet' })).toBeVisible();
 });
+
+test('an admin changes a role, suspends access and reactivates the same user', async ({ page, browser, baseURL }) => {
+  const guest = await browser.newPage({ baseURL });
+  const password = 'temporary-test-password';
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const dialog = page.getByRole('dialog');
+  const row = page.getByRole('button', { name: /^operator / });
+  const signIn = async () => {
+    await guest.goto('/');
+    await guest.getByLabel('Username', { exact: true }).fill('operator');
+    await guest.getByLabel('Password', { exact: true }).fill(password);
+    await guest.getByRole('button', { name: 'Sign in' }).click();
+  };
+  const confirm = async (action: string) => {
+    await dialog.getByLabel('Your administrator password').fill(password);
+    await button(action).click();
+    await expect(dialog.getByRole('status')).toBeVisible();
+    await button('Close').click();
+  };
+
+  await signIn();
+  await expect(guest.getByRole('button', { name: 'My account' })).toContainText('operator · operator');
+  await expect(guest.getByRole('button', { name: 'Users' })).toHaveCount(0);
+  await page.goto('/');
+  await page.getByLabel('Username', { exact: true }).fill('tester');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await button('Sign in').click();
+  await button('Users').click();
+  await page.getByRole('button', { name: /^tester / }).click();
+  await expect(dialog.getByRole('heading', { name: 'tester' })).toBeVisible();
+  await expect(button('Change role')).toHaveCount(0);
+  await expect(button('Suspend account')).toHaveCount(0);
+  await button('Close').click();
+
+  await row.click();
+  await button('Change role').click();
+  await expect(dialog.getByRole('option', { name: 'Admin' })).toHaveCount(0);
+  await expect(button('Save role')).toBeDisabled();
+  await dialog.getByRole('combobox', { name: 'New role' }).selectOption('creator');
+  await dialog.getByLabel('Your administrator password').fill('wrong-password');
+  await button('Save role').click();
+  await expect(dialog.getByRole('alert')).toContainText('incorrect current password');
+  await confirm('Save role');
+  await expect(row).toContainText('creator');
+  expect((await guest.request.get('/api/auth/session')).status()).toBe(401);
+  await signIn();
+  await expect(guest.getByRole('button', { name: 'New server' })).toBeVisible();
+
+  await page.setViewportSize({ width: 375, height: 667 });
+  await row.click();
+  await button('Suspend account').click();
+  await expect(dialog.getByText(/Running servers/)).toBeVisible();
+  await confirm('Suspend account');
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('suspended');
+  await expect(row).toContainText('Suspended');
+  expect((await guest.request.get('/api/servers')).status()).toBe(401);
+  await signIn();
+  await expect(guest.getByRole('alert')).toContainText('incorrect username or password');
+
+  await row.click();
+  await expect(button('Reactivate account')).toBeVisible();
+  await expect(button('Create reset link')).toHaveCount(0);
+  await button('Change role').click();
+  await dialog.getByRole('combobox', { name: 'New role' }).selectOption('operator');
+  await confirm('Save role');
+  await expect(row).toContainText('Suspended');
+  await row.click();
+  await button('Reactivate account').click();
+  await confirm('Reactivate account');
+  await expect(row).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('active');
+  await expect(row).toContainText('Active');
+  await signIn();
+  await expect(guest.getByRole('button', { name: 'My account' })).toContainText('operator · operator');
+  await expect(guest.getByRole('button', { name: 'New server' })).toHaveCount(0);
+  await guest.close();
+});

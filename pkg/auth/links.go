@@ -56,7 +56,7 @@ func (l Local) ManageLink(actor Identity, revision string, request LinkRequest, 
 			}
 		}
 	} else {
-		if !exists || c.Role == Admin || request.Role != "" {
+		if !exists || c.Suspended || c.Role == Admin || request.Role != "" {
 			return IssuedLink{}, ErrLinkConflict
 		}
 		switch request.Action {
@@ -99,7 +99,7 @@ func (l Local) linkCredential(token string) (string, credential, bool) {
 	}
 	c, ok := l.read(name)
 	digest := sha256.Sum256([]byte(token))
-	if !ok || c.Role == Admin || time.Now().Unix() >= c.LinkExpires ||
+	if !ok || c.Suspended || c.Role == Admin || time.Now().Unix() >= c.LinkExpires ||
 		subtle.ConstantTimeCompare(c.LinkDigest, digest[:]) != 1 {
 		return "", credential{}, false
 	}
@@ -111,7 +111,7 @@ func (l Local) InspectLink(token string) (LocalAccount, error) {
 	if !ok {
 		return LocalAccount{}, ErrInvalidLink
 	}
-	return LocalAccount{c.identity(name), c.Pending, c.LinkExpires}, nil
+	return LocalAccount{Identity: c.identity(name), Pending: c.Pending, LinkExpires: c.LinkExpires}, nil
 }
 
 // Verify before expensive password work, then verify again under lock.
