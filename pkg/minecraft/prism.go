@@ -314,7 +314,9 @@ func (pack *PrismArchive) ExtractWorld(root, world string) error {
 			}
 		}
 	}
-	return nil
+	// Imported saves are staged by the dashboard. Forge rewrites existing
+	// serverconfig and region files as the Minecraft user on first start.
+	return giveMinecraftOwnership(root, filepath.Join(root, "world"), true)
 }
 
 func extractZipFile(tree *fileTree, name string, entry *zip.File) error {
