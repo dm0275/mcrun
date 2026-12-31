@@ -45,6 +45,11 @@ func GenerateComposeFile(mcconfig *MinecraftConfig) error {
 	if err := mcconfig.prepareMountSources(); err != nil {
 		return err
 	}
+	bindIP, err := rconBindIP()
+	if err != nil && mcconfig.EnableRcon {
+		return err
+	}
+	mcconfig.EnsureRconPassword()
 	dockerComposeData := `services:
   {{ quote .WorldName }}:
     tty: true
@@ -54,7 +59,9 @@ func GenerateComposeFile(mcconfig *MinecraftConfig) error {
     ports:
       - {{ quote (printf "%s:25565" .Port) }}
       {{- if .EnableRcon }}
-      - {{ quote (printf "%s:25575" .RconPort) }}
+      - {{ quote (printf "%s:%s:25575" .RconBindIP .RconPort) }}
+    networks:
+      - {{ quote (printf "rcon-%s" .WorldName) }}
       {{- end }}
     volumes:
       - type: bind
@@ -112,6 +119,10 @@ func GenerateComposeFile(mcconfig *MinecraftConfig) error {
       {{- if .Seed }}
       - {{ quote (printf "LEVEL_SEED=%s" .Seed) }}
       {{- end}}
+{{- if .EnableRcon }}
+networks:
+  {{ quote (printf "rcon-%s" .WorldName) }}: {}
+{{- end }}
 volumes:
   world: {}
   data: {}
@@ -126,7 +137,10 @@ volumes:
 			return strconv.Quote(escapeComposeValue(value))
 		},
 	}).Parse(dockerComposeData))
-	if err := tmpl.Execute(data, mcconfig); err != nil {
+	if err := tmpl.Execute(data, struct {
+		*MinecraftConfig
+		RconBindIP string
+	}{mcconfig, bindIP}); err != nil {
 		return err
 	}
 

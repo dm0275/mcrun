@@ -85,7 +85,6 @@ func TestNewServerConfig(t *testing.T) {
 		Motd:                        "Docker Minecraft Server",
 		EnableRcon:                  false,
 		RconPort:                    25575,
-		RconPassword:                "minecraft",
 	}
 
 	tests := []struct {

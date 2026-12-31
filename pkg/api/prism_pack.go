@@ -80,7 +80,11 @@ func (s *Server) handlePrismPack(w http.ResponseWriter, r *http.Request, world s
 
 	// Finish the snapshot before responding, then release the lock so a
 	// slow download cannot block server management.
-	unlock := s.lockProvisioning(w)
+	action := "pack"
+	if settings {
+		action = "mods"
+	}
+	unlock := s.lockWorld(w, r, world, action)
 	if unlock == nil {
 		return
 	}

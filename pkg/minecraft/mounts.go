@@ -50,6 +50,10 @@ func checkMountOverlap(dir string, existing []string) error {
 // AddServerMount adds a directory or the contents of a ZIP to a provisioned
 // world. The caller holds the provisioning lock until this operation returns.
 func AddServerMount(world, dir string, archive io.ReaderAt, size int64) (*ServerMetadata, error) {
+	return AddServerMountWithBudget(world, dir, archive, size, nil)
+}
+
+func AddServerMountWithBudget(world, dir string, archive io.ReaderAt, size int64, budget *int64) (*ServerMetadata, error) {
 	if err := ValidateMountPath(dir); err != nil {
 		return nil, err
 	}
@@ -114,6 +118,11 @@ func AddServerMount(world, dir string, archive io.ReaderAt, size int64) (*Server
 		defer tree.Close()
 		publish, err = stageMount(tree, filepath.Base(staging), relative, archive, size)
 		if err != nil {
+			return nil, err
+		}
+	}
+	if budget != nil {
+		if _, err := RemainingStorage(root, *budget); err != nil {
 			return nil, err
 		}
 	}

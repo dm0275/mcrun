@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './admin';
 
 async function openDashboard(page: Page, status: number, body: Record<string, string>, lanDiscovery = false) {
   await page.route('**/api/capabilities', (route) => route.fulfill({ json: { lanDiscovery } }));

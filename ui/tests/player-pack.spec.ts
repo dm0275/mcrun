@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './admin';
 
 async function openServer(page: Page, type = 'forge', version = 'forge-1.20.1') {
   await page.route('**/api/capabilities', (route) => route.fulfill({ json: { gameHost: 'play.lan' } }));

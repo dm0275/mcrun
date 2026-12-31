@@ -11,7 +11,7 @@ import (
 func TestCreateRejectsDisallowedProvisioning(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("MCRUN_DIR", dataDir)
-	server := NewServer("127.0.0.1", 0)
+	server := adminTestServer(t)
 
 	for _, test := range []struct {
 		name    string

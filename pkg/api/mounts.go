@@ -24,6 +24,11 @@ func (s *Server) handleAddMount(w http.ResponseWriter, r *http.Request, world st
 		return
 	}
 
+	// Check before staging a potentially large ZIP and again under lock.
+	if !s.canAct(identity(r), world, "update") {
+		deny(w)
+		return
+	}
 	var archive io.ReaderAt
 	var size int64
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -73,14 +78,21 @@ func (s *Server) handleAddMount(w http.ResponseWriter, r *http.Request, world st
 		archive = file
 	}
 
-	unlock := s.lockProvisioning(w)
+	unlock := s.lockWorld(w, r, world, "update")
 	if unlock == nil {
 		return
 	}
 	defer unlock()
-	meta, err := minecraft.AddServerMount(world, dir, archive, size)
+	cfg := &minecraft.MinecraftConfig{WorldName: world}
+	if !s.checkQuota(w, identity(r), cfg, false, false) {
+		return
+	}
+	meta, err := minecraft.AddServerMountWithBudget(world, dir, archive, size, cfg.StorageBudget)
 	switch {
+	case errors.Is(err, minecraft.ErrStorageQuota):
+		writeError(w, 422, err.Error())
 	case err == nil:
+		redact(meta)
 		writeJSON(w, http.StatusCreated, meta)
 	case errors.Is(err, minecraft.ErrInvalidMountPath), errors.Is(err, minecraft.ErrInvalidMountArchive), errors.Is(err, minecraft.ErrOutsideDataDir):
 		writeError(w, http.StatusBadRequest, err.Error())

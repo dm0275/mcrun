@@ -11,7 +11,7 @@ import (
 // ServerInfo describes minimal metadata for a provisioned server directory.
 type ServerInfo struct {
 	WorldName  string          `json:"worldName"`
-	Path       string          `json:"path"`
+	Path       string          `json:"path,omitempty"`
 	HasCompose bool            `json:"hasCompose"`
 	Status     string          `json:"status"`
 	GamePort   int             `json:"gamePort,omitempty"`
@@ -24,6 +24,10 @@ func ListServers() ([]ServerInfo, error) {
 }
 
 func listServers(includeStatus bool) ([]ServerInfo, error) {
+	return readInventory(includeStatus, false)
+}
+
+func readInventory(includeStatus, requireOwnership bool) ([]ServerInfo, error) {
 	mcRunDir, err := McRunHomeDir()
 	if err != nil {
 		return nil, err
@@ -68,7 +72,16 @@ func listServers(includeStatus bool) ([]ServerInfo, error) {
 			}
 		}
 		if meta, err := loadServerMetadataInDataDir(mcRunDir, name); err == nil && meta.WorldName == name {
+			if owner := meta.Owner; requireOwnership && owner != nil && (owner.Issuer == "" || owner.Subject == "") {
+				return nil, errors.New("incomplete world ownership")
+			}
 			info.Metadata = meta
+		} else if requireOwnership {
+			// Plain directories are not worlds. A saved world with missing,
+			// unreadable or inconsistent metadata cannot safely be attributed.
+			if info.HasCompose || !errors.Is(err, os.ErrNotExist) {
+				return nil, errors.New("cannot establish world ownership")
+			}
 		}
 		if info.Metadata == nil && !info.HasCompose {
 			continue
@@ -112,4 +125,53 @@ func ignoredWorlds(dataDir string) (map[string]bool, error) {
 		}
 	}
 	return ignored, nil
+}
+
+// AccountInventory returns visible worlds without Docker status or port lookups.
+// Account pages use OwnedServers separately for quotas, which include hidden worlds.
+func AccountInventory() ([]ServerInfo, error) {
+	dir, err := McRunHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	ignored, err := ignoredWorlds(dir)
+	if err != nil {
+		return nil, err
+	}
+	worlds, err := listServers(false)
+	if err != nil {
+		return nil, err
+	}
+	visible := worlds[:0]
+	for _, w := range worlds {
+		if !ignored[w.WorldName] && w.Metadata != nil {
+			visible = append(visible, w)
+		}
+	}
+	return visible, nil
+}
+
+// AccessInventory includes hidden worlds so deletion cannot orphan their grants.
+// A missing or inconsistent ownership record blocks the operation.
+func AccessInventory() ([]ServerInfo, map[string]bool, error) {
+	dir, err := McRunHomeDir()
+	if err != nil {
+		return nil, nil, err
+	}
+	ignored, err := ignoredWorlds(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	worlds, err := readInventory(false, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, w := range worlds {
+		for _, member := range w.Metadata.Assigned {
+			if member.Issuer == "" || member.Subject == "" {
+				return nil, nil, errors.New("incomplete world assignment")
+			}
+		}
+	}
+	return worlds, ignored, nil
 }

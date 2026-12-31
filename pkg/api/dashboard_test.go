@@ -27,6 +27,8 @@ func TestDashboardRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	asAdministrator(t, server)
+
 	for _, test := range []struct {
 		path   string
 		status int
@@ -67,7 +69,7 @@ case "$1" in
   *) exit 1 ;;
 esac
 `, 0o755)
-	s := NewServer("127.0.0.1", 0)
+	s := adminTestServer(t)
 	t.Setenv("MCRUN_TEST_MIGRATION_READY", "no")
 	res := prismTestRequest(s, http.MethodGet, "/lan-worlds", "", nil)
 	if res.Code != http.StatusServiceUnavailable {

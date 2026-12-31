@@ -21,7 +21,7 @@ type ExecConfig struct {
 
 func CheckErr(err error) {
 	if err != nil {
-		logger.Fatalf(fmt.Sprintf("ERROR: %s", err))
+		logger.Fatalf("ERROR: %s", err)
 	}
 }
 

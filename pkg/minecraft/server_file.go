@@ -38,6 +38,10 @@ func readServerFile(parent, name string) ([]byte, error) {
 		return nil, err
 	}
 	defer dir.Close()
+	return readServerFileAt(dir, name)
+}
+
+func readServerFileAt(dir serverFileDir, name string) ([]byte, error) {
 	info, err := serverFileInfo(dir, name)
 	if err != nil {
 		return nil, err
@@ -68,10 +72,11 @@ func writeServerFile(parent, name string, data []byte) error {
 }
 
 func replaceServerFile(dir serverFileDir, name string, data []byte) (err error) {
-	mode := os.FileMode(0o644)
+	// Both metadata and Compose can contain RCON credentials.
+	mode := os.FileMode(0o600)
 	info, err := serverFileInfo(dir, name)
 	if err == nil {
-		mode = info.Mode().Perm()
+		mode &= info.Mode().Perm()
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

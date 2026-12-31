@@ -2,10 +2,13 @@ package minecraft
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/dm0275/mcrun/pkg/auth"
 	"github.com/dm0275/mcrun/pkg/mods"
 )
 
@@ -13,26 +16,28 @@ const metadataFileName = "metadata.json"
 
 // ServerMetadata stores basic information about a provisioned server.
 type ServerMetadata struct {
-	WorldName          string          `json:"worldName"`
-	Type               string          `json:"type"`
-	Version            string          `json:"version"`
-	Image              string          `json:"image"`
-	Port               string          `json:"port"`
-	MaxMemory          string          `json:"maxMemory,omitempty"`
-	MinMemory          string          `json:"minMemory,omitempty"`
-	MountDirs          []string        `json:"mountDirs,omitempty"`
-	ShowInLANGames     *bool           `json:"showInLanGames,omitempty"`
-	PrismForgeVersion  string          `json:"prismForgeVersion,omitempty"`
-	LoaderVersion      string          `json:"loaderVersion,omitempty"`
-	PrismPackOverrides map[string]bool `json:"prismPackOverrides,omitempty"`
-	ImportedMods       []string        `json:"importedMods,omitempty"`
-	DisabledPrismMods  []string        `json:"disabledPrismMods,omitempty"`
-	Mods               []mods.Spec     `json:"mods,omitempty"`
-	EnableRcon         bool            `json:"enableRcon"`
-	RconPort           string          `json:"rconPort,omitempty"`
-	RconPassword       string          `json:"rconPassword,omitempty"`
-	CreatedAt          time.Time       `json:"createdAt"`
-	UpdatedAt          time.Time       `json:"updatedAt"`
+	Owner              *auth.Principal  `json:"owner,omitempty"`
+	Assigned           []auth.Principal `json:"assigned,omitempty"`
+	WorldName          string           `json:"worldName"`
+	Type               string           `json:"type"`
+	Version            string           `json:"version"`
+	Image              string           `json:"image"`
+	Port               string           `json:"port"`
+	MaxMemory          string           `json:"maxMemory,omitempty"`
+	MinMemory          string           `json:"minMemory,omitempty"`
+	MountDirs          []string         `json:"mountDirs,omitempty"`
+	ShowInLANGames     *bool            `json:"showInLanGames,omitempty"`
+	PrismForgeVersion  string           `json:"prismForgeVersion,omitempty"`
+	LoaderVersion      string           `json:"loaderVersion,omitempty"`
+	PrismPackOverrides map[string]bool  `json:"prismPackOverrides,omitempty"`
+	ImportedMods       []string         `json:"importedMods,omitempty"`
+	DisabledPrismMods  []string         `json:"disabledPrismMods,omitempty"`
+	Mods               []mods.Spec      `json:"mods,omitempty"`
+	EnableRcon         bool             `json:"enableRcon"`
+	RconPort           string           `json:"rconPort,omitempty"`
+	RconPassword       string           `json:"rconPassword,omitempty"`
+	CreatedAt          time.Time        `json:"createdAt"`
+	UpdatedAt          time.Time        `json:"updatedAt"`
 }
 
 // SaveServerMetadata writes metadata for the provided configuration, preserving the
@@ -43,6 +48,7 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 	}
 
 	meta := &ServerMetadata{
+		Owner:             cfg.Owner,
 		WorldName:         cfg.WorldName,
 		Type:              cfg.ServerType,
 		Version:           cfg.Version,
@@ -65,7 +71,11 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 	}
 
 	if existing, err := LoadServerMetadata(cfg.RootDir); err == nil {
+		if existing.WorldName != cfg.WorldName {
+			return errors.New("cannot preserve ownership for mismatched world")
+		}
 		meta.CreatedAt = existing.CreatedAt
+		meta.Owner, meta.Assigned = existing.Owner, existing.Assigned
 		meta.PrismPackOverrides = existing.PrismPackOverrides
 		if existing.Type == meta.Type && existing.Image == meta.Image && existing.Version == meta.Version {
 			meta.LoaderVersion = existing.LoaderVersion
@@ -73,6 +83,8 @@ func SaveServerMetadata(cfg *MinecraftConfig) error {
 		if meta.ShowInLANGames == nil {
 			meta.ShowInLANGames = existing.ShowInLANGames
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("cannot preserve world ownership: %w", err)
 	}
 
 	if err := saveMetadata(cfg.RootDir, meta); err != nil {
@@ -138,4 +150,21 @@ func loadServerMetadataInDataDir(dataDir, worldName string) (*ServerMetadata, er
 		return nil, err
 	}
 	return LoadServerMetadata(root)
+}
+
+// SaveAssignments is called under the provisioning lock after authorization.
+func SaveAssignments(world string, assigned []auth.Principal) error {
+	home, err := McRunHomeDir()
+	if err != nil {
+		return err
+	}
+	meta, err := loadServerMetadataInDataDir(home, world)
+	if err != nil {
+		return err
+	}
+	if meta.WorldName != world {
+		return ErrOutsideDataDir
+	}
+	meta.Assigned = assigned
+	return saveMetadata(filepath.Join(home, world), meta)
 }

@@ -28,7 +28,7 @@ func TestEditBundledPrismMods(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server := NewServer("127.0.0.1", 0)
+	server := adminTestServer(t)
 	update := func(body string, status int) []byte {
 		t.Helper()
 		res := prismTestRequest(server, http.MethodPatch, "/servers/prism-test", "application/json", []byte(body))

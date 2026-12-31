@@ -60,7 +60,7 @@ esac
 
 func TestServerLifecycle(t *testing.T) {
 	home := setupLifecycle(t)
-	server := NewServer("127.0.0.1", 0)
+	server := adminTestServer(t)
 	request := func(method, path, body string, want int, status string) {
 		t.Helper()
 		req := httptest.NewRequest(method, "/servers"+path, strings.NewReader(body))

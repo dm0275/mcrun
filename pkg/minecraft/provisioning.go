@@ -49,6 +49,32 @@ func ValidateWorldName(name string) error {
 	return nil
 }
 
+// WorldNameInUse checks both entries relative to the open data directory.
+// A dangling link also reserves a name. Hold the provisioning lock through
+// creation to keep the result valid for other API and CLI operations.
+func WorldNameInUse(name string) (bool, error) {
+	if err := ValidateWorldName(name); err != nil {
+		return false, err
+	}
+	dir, err := McRunHomeDir()
+	if err != nil {
+		return false, err
+	}
+	root, err := openFileTree(dir)
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	for _, entry := range []string{name, composeFileName(name)} {
+		if _, err := root.Lstat(entry); err == nil {
+			return true, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
 // ValidateProvisioning checks the user-configurable image and paths.
 func (cfg *MinecraftConfig) ValidateProvisioning() error {
 	if err := ValidateWorldName(cfg.WorldName); err != nil {

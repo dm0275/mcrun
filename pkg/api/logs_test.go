@@ -41,7 +41,7 @@ case "$1" in
 esac
 `, 0o755)
 
-	s := NewServer("127.0.0.1", 0)
+	s := adminTestServer(t)
 	const path = "/servers/forge/logs"
 	for _, tc := range []struct {
 		method, url, mode string

@@ -13,10 +13,10 @@ func TestServerFilePermissions(t *testing.T) {
 	paths := []string{cfg.dockerComposeFile, filepath.Join(cfg.RootDir, metadataFileName)}
 	for _, path := range paths {
 		info, err := os.Stat(path)
-		if err != nil || info.Mode().Perm() != 0o644 {
+		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Fatalf("new file %s: %v, %v", path, info, err)
 		}
-		if err := os.Chmod(path, 0o600); err != nil {
+		if err := os.Chmod(path, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

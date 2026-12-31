@@ -23,6 +23,7 @@ export function initialMods(meta?: ServerMetadata): ModSelection {
 }
 
 interface ManagerProps {
+  allowUpload: boolean;
   loader: string;
   version: string;
   selection: ModSelection;
@@ -31,7 +32,7 @@ interface ManagerProps {
   onChange: (next: ModSelection) => void;
 }
 
-export function ModManager({ loader, version, selection, metadata, busy, onChange }: ManagerProps) {
+export function ModManager({ allowUpload, loader, version, selection, metadata, busy, onChange }: ManagerProps) {
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState('');
   const { mods, files, disabledPrismMods } = selection;
@@ -78,7 +79,7 @@ export function ModManager({ loader, version, selection, metadata, busy, onChang
       {!supported && <p className="muted">{rows.length && !metadata
         ? 'Remove the selected mods or choose Forge or Fabric to create this server.'
         : 'Choose Forge or Fabric to add mods.'}</p>}
-      {supported && !rows.length && <p className="muted">Search Modrinth or upload local JAR files.</p>}
+      {supported && !rows.length && <p className="muted">Search Modrinth{allowUpload ? ' or upload local JAR files' : ''}.</p>}
       {rows.length > 0 && (
         <>
           <input type="search" value={filter} placeholder="Filter by name or source" aria-label="Filter mods"
@@ -103,7 +104,7 @@ export function ModManager({ loader, version, selection, metadata, busy, onChang
         </>
       )}
       {adding && (
-        <AddMods target={{ loader, gameVersion }} selection={selection}
+        <AddMods allowUpload={allowUpload} target={{ loader, gameVersion }} selection={selection}
           onClose={() => setAdding(false)}
           onAdd={(next) => {
             onChange(next);
@@ -116,13 +117,14 @@ export function ModManager({ loader, version, selection, metadata, busy, onChang
 }
 
 interface AddProps {
+  allowUpload: boolean;
   target: ModTarget;
   selection: ModSelection;
   onClose: () => void;
   onAdd: (next: ModSelection) => void;
 }
 
-function AddMods({ target, selection, onClose, onAdd }: AddProps) {
+function AddMods({ allowUpload, target, selection, onClose, onAdd }: AddProps) {
   const [source, setSource] = useState<'Modrinth' | 'Upload files'>('Modrinth');
   const [mods, setMods] = useState<ModSpec[]>([]);
   const [files, setFiles] = useState<File[]>([]);
@@ -157,7 +159,7 @@ function AddMods({ target, selection, onClose, onAdd }: AddProps) {
         <button type="button" aria-label="Close" className="icon-button" onClick={onClose}>×</button>
       </div>
       <div className="server-edit-tabs" role="group" aria-label="Mod source">
-        {(['Modrinth', 'Upload files'] as const).map((name) =>
+        {(['Modrinth', 'Upload files'] as const).filter(name => allowUpload || name !== 'Upload files').map((name) =>
           <button type="button" key={name} aria-pressed={name === source} onClick={() => setSource(name)}>{name}</button>)}
         <button type="button" disabled>CurseForge · Deferred</button>
       </div>

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { downloadPrismPack, getPackMods, PackSelection, savePackMods } from './api';
 import { Modal } from './Modal';
 
-export function PlayerPack({ world, disabled }: { world: string; disabled?: boolean }) {
+export function PlayerPack({ world, disabled, canEdit }: { world: string; disabled?: boolean; canEdit: boolean }) {
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
   const download = useMutation({ mutationFn: () => downloadPrismPack(world) });
@@ -17,15 +17,15 @@ export function PlayerPack({ world, disabled }: { world: string; disabled?: bool
         <button type="button" className="btn-primary" disabled={busy} onClick={() => download.mutate()}>
           {download.isPending ? 'Preparing ZIP…' : 'Download Prism pack'}
         </button>
-        <button type="button" disabled={busy} onClick={() => {
+        {canEdit && <button type="button" disabled={busy} onClick={() => {
           setSaved(false);
           setEditing(true);
-        }}>Choose pack mods</button>
+        }}>Choose pack mods</button>}
       </div>
       {disabled && <p>Finish saving or discard your server changes before preparing a pack.</p>}
       {saved && !disabled && <p role="status">Player pack updated. Download a new ZIP to get the changes.</p>}
       {download.error && <p role="alert">{download.error.message}</p>}
-      {editing && <PackEditor world={world} onClose={(changed) => {
+      {canEdit && editing && <PackEditor world={world} onClose={(changed) => {
         setEditing(false);
         setSaved(changed);
       }} />}

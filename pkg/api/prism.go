@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dm0275/mcrun/pkg/auth"
 	"github.com/dm0275/mcrun/pkg/minecraft"
 )
 
@@ -34,6 +35,7 @@ type prismUploads struct {
 }
 
 type prismUpload struct {
+	owner auth.Principal
 	path  string
 	size  int64
 	timer *time.Timer
@@ -43,33 +45,33 @@ func newPrismUploads() prismUploads {
 	return prismUploads{files: make(map[string]prismUpload), slots: make(chan struct{}, 4)}
 }
 
-func (uploads *prismUploads) save(id, path string, size int64) {
+func (uploads *prismUploads) save(id, path string, size int64, owner auth.Principal) {
 	uploads.mu.Lock()
 	defer uploads.mu.Unlock()
-	uploads.files[id] = prismUpload{
+	uploads.files[id] = prismUpload{owner: owner,
 		path: path,
 		size: size,
 		timer: time.AfterFunc(prismUploadTTL, func() {
-			uploads.remove(id)
+			uploads.remove(id, owner)
 		}),
 	}
 }
 
-func (uploads *prismUploads) open(id string) (*os.File, int64, error) {
+func (uploads *prismUploads) open(id string, owner auth.Principal) (*os.File, int64, error) {
 	uploads.mu.Lock()
 	defer uploads.mu.Unlock()
 	upload, ok := uploads.files[id]
-	if !ok {
+	if !ok || !upload.owner.Matches(owner) {
 		return nil, 0, os.ErrNotExist
 	}
 	file, err := os.Open(upload.path)
 	return file, upload.size, err
 }
 
-func (uploads *prismUploads) remove(id string) {
+func (uploads *prismUploads) remove(id string, owner auth.Principal) {
 	uploads.mu.Lock()
 	defer uploads.mu.Unlock()
-	if upload, ok := uploads.files[id]; ok {
+	if upload, ok := uploads.files[id]; ok && upload.owner.Matches(owner) {
 		upload.timer.Stop()
 		os.Remove(upload.path)
 		delete(uploads.files, id)
@@ -164,7 +166,10 @@ func (s *Server) handlePrismUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := hex.EncodeToString(token[:])
-	s.prism.save(id, file.Name(), size)
+	if !s.revalidate(w, r) {
+		return
+	}
+	s.prism.save(id, file.Name(), size, identity(r).Principal)
 	keep = true
 	writeJSON(w, http.StatusCreated, struct {
 		ID                string `json:"id"`
@@ -178,7 +183,7 @@ func (s *Server) handlePrismDiscard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	s.prism.remove(strings.TrimPrefix(r.URL.Path, "/imports/prism/"))
+	s.prism.remove(strings.TrimPrefix(r.URL.Path, "/imports/prism/"), identity(r).Principal)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -208,7 +213,7 @@ func (s *Server) createPrismServer(w http.ResponseWriter, r *http.Request, req C
 		writeError(w, http.StatusBadRequest, "Prism imports require the default Forge 1.20.1 image")
 		return
 	}
-	file, size, err := s.prism.open(req.PrismImportID)
+	file, size, err := s.prism.open(req.PrismImportID, identity(r).Principal)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Prism upload expired or was discarded; select the ZIP again")
 		return
@@ -243,6 +248,11 @@ func (s *Server) createPrismServer(w http.ResponseWriter, r *http.Request, req C
 	cfg.PrismForgeVersion = pack.ForgeVersion
 	cfg.ImportedMods = selectedMods
 	cfg.MountDirs = selectedMountDirs
+	// The archive can add default folders even if no mount list was supplied.
+	if len(cfg.MountDirs) > 0 && !s.access.policy.For(identity(r).Role).Allows("update.own") {
+		deny(w)
+		return
+	}
 	home, err := minecraft.McRunHomeDir()
 	if err != nil {
 		s.logger.Printf("failed to resolve Prism server directory: %v", err)
@@ -267,7 +277,7 @@ func (s *Server) createPrismServer(w http.ResponseWriter, r *http.Request, req C
 			return
 		}
 	}
-	if !assignServerPorts(w, cfg) {
+	if !assignServerPorts(w, r, cfg) {
 		return
 	}
 	staging, err := os.MkdirTemp(home, ".prism-server-")
@@ -310,11 +320,11 @@ func (s *Server) createPrismServer(w http.ResponseWriter, r *http.Request, req C
 		writeError(w, http.StatusInternalServerError, "failed to install Prism server")
 		return
 	}
-	if !s.prepareServer(w, r.Context(), cfg) {
+	if !s.prepareServer(w, r, cfg) {
 		return
 	}
 	prepared = true
-	s.prism.remove(req.PrismImportID)
+	s.prism.remove(req.PrismImportID, identity(r).Principal)
 
 	result := map[string]string{"worldName": cfg.WorldName, "type": "forge", "status": "starting"}
 	if err := minecraft.StartServer(cfg); err != nil {

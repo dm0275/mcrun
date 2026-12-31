@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './admin';
 
 async function dashboard(page: Page) {
   const metadata = {
@@ -68,7 +68,8 @@ test('new server combines pinned Modrinth versions and multiple local files on s
   expect(req.headers()['x-mcrun-upload']).toBe('1');
   const body = req.postDataBuffer()!.toString();
   expect(body).toContain('"versionId":"release"');
-  expect(body).toContain('"enableRcon":true');
+  expect(body).toContain('"enableRcon":false');
+  expect(body).not.toContain('"rconPassword"');
   expect(body).toContain('filename="one.jar"');
   expect(body).toContain('filename="two.jar"');
 });
